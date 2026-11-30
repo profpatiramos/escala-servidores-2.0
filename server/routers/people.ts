@@ -22,7 +22,7 @@ import {
   eq,
   inArray,
   isNull,
-  like,
+  ilike,
   or,
   sql,
 } from "drizzle-orm";
@@ -143,7 +143,7 @@ export const peopleRouter = router({
         if (!input.includeInactive)
           conditions.push(eq(responsibles.status, "ACTIVE"));
         if (input.search)
-          conditions.push(like(responsibles.name, `%${input.search}%`));
+          conditions.push(ilike(responsibles.name, `%${input.search.trim()}%`));
 
         const rows = await db
           .select({
@@ -434,7 +434,7 @@ export const peopleRouter = router({
         else if (!input.includeInactive)
           conditions.push(sql`${altarServers.status} <> 'INACTIVE'`);
         if (input.search)
-          conditions.push(like(altarServers.name, `%${input.search}%`));
+          conditions.push(ilike(altarServers.name, `%${input.search.trim()}%`));
 
         const rows = await db
           .select({

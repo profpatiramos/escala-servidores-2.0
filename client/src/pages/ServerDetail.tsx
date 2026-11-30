@@ -65,6 +65,25 @@ export default function ServerDetail() {
   const params = useParams<{ id: string }>();
   const serverId = Number(params.id);
   const utils = trpc.useUtils();
+  const [editOpen, setEditOpen] = useState(false);
+  const [inactiveOpen, setInactiveOpen] = useState(false);
+  const [editForm, setEditForm] = useState({ name: "", birthDate: "" });
+  const updateServer = trpc.people.servers.update.useMutation({
+    onSuccess: () => {
+      void utils.people.servers.invalidate();
+      setEditOpen(false);
+      toast.success("Cadastro atualizado.");
+    },
+    onError: error => toast.error(errorMessage(error)),
+  });
+  const setStatus = trpc.people.servers.setStatus.useMutation({
+    onSuccess: () => {
+      void utils.people.servers.invalidate();
+      setInactiveOpen(false);
+      toast.success("Cadastro inativado. Histórico preservado.");
+    },
+    onError: error => toast.error(errorMessage(error)),
+  });
 
   const detail = trpc.people.servers.get.useQuery(
     { id: serverId },
@@ -211,6 +230,43 @@ export default function ServerDetail() {
         </div>
       </div>
 
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" onClick={() => {
+          setEditForm({ name: server.name, birthDate: server.birthDate });
+          setEditOpen(true);
+        }}>Editar cadastro</Button>
+        {server.status !== "INACTIVE" && (
+          <Button variant="outline" onClick={() => setInactiveOpen(true)}>Inativar cadastro</Button>
+        )}
+      </div>
+      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Editar cadastro</DialogTitle>
+            <DialogDescription>Corrija o nome ou a data de nascimento do servidor.</DialogDescription>
+          </DialogHeader>
+          <Label htmlFor="edit-server-name">Nome completo</Label>
+          <Input id="edit-server-name" value={editForm.name} onChange={event => setEditForm({ ...editForm, name: event.target.value })} />
+          <Label htmlFor="edit-server-birth">Data de nascimento</Label>
+          <Input id="edit-server-birth" type="date" value={editForm.birthDate} onChange={event => setEditForm({ ...editForm, birthDate: event.target.value })} />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditOpen(false)}>Cancelar</Button>
+            <Button disabled={updateServer.isPending || editForm.name.trim().length < 3 || !editForm.birthDate} onClick={() => updateServer.mutate({ id: serverId, ...editForm })}>Salvar alterações</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={inactiveOpen} onOpenChange={setInactiveOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Inativar {server.name}?</DialogTitle>
+            <DialogDescription>Este cadastro deixará de aparecer na lista de ativos e perderá o acesso. As escalas e presenças anteriores serão preservadas. Para duplicados, confira qual cadastro tem o histórico correto antes de continuar.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setInactiveOpen(false)}>Cancelar</Button>
+            <Button variant="destructive" disabled={setStatus.isPending} onClick={() => setStatus.mutate({ id: serverId, status: "INACTIVE", reason: "Inativação pelo detalhe do cadastro" })}>Confirmar inativação</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {minorWithoutGuardian && (
         <Card className="border-destructive/40 bg-destructive/5">
           <CardContent className="flex items-start gap-3 py-4">
