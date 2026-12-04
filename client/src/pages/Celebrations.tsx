@@ -57,6 +57,24 @@ export default function Celebrations() {
   const [to, setTo] = useState(() => isoDate(60));
   const [createOpen, setCreateOpen] = useState(false);
   const [showCancelled, setShowCancelled] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: number;
+    title: string;
+    date: string;
+    time: string;
+    published: boolean;
+  } | null>(null);
+  const remove = trpc.schedules.celebrations.remove.useMutation({
+    onSuccess: () => {
+      void utils.schedules.invalidate();
+      void utils.monthlySchedule.printMonth.invalidate();
+      setDeleteTarget(null);
+      toast.success(
+        "Celebração excluída da lista e preservada no histórico de canceladas."
+      );
+    },
+    onError: error => toast.error(errorMessage(error)),
+  });
   const [copy, setCopy] = useState<{
     id: number;
     title: string;
@@ -176,10 +194,13 @@ export default function Celebrations() {
       ) : (
         <div className="space-y-2">
           {items.map(celebration => (
-            <div key={celebration.id} className="flex items-center gap-2">
+            <div
+              key={celebration.id}
+              className="flex flex-wrap items-center gap-2"
+            >
               <Link
                 href={`/celebracoes/${celebration.id}`}
-                className="block rounded-lg border bg-card p-4 transition-colors hover:border-primary/40 hover:bg-accent/40"
+                className="block min-w-0 flex-1 rounded-lg border bg-card p-4 transition-colors hover:border-primary/40 hover:bg-accent/40"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0">
@@ -218,11 +239,74 @@ export default function Celebrations() {
               >
                 Duplicar
               </Button>
+              {celebration.status === "SCHEDULED" && (
+                <Button
+                  variant="outline"
+                  className="text-destructive hover:text-destructive"
+                  aria-label={`Excluir ${celebration.title} de ${formatDateLong(celebration.date)} às ${formatTime(celebration.startTime)}`}
+                  onClick={() =>
+                    setDeleteTarget({
+                      id: celebration.id,
+                      title: celebration.title,
+                      date: celebration.date,
+                      time: celebration.startTime,
+                      published: celebration.scheduleStatus === "PUBLISHED",
+                    })
+                  }
+                >
+                  Excluir
+                </Button>
+              )}
             </div>
           ))}
         </div>
       )}
 
+      <Dialog
+        open={deleteTarget !== null}
+        onOpenChange={open => {
+          if (!open && !remove.isPending) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Excluir celebração?</DialogTitle>
+            <DialogDescription>
+              {deleteTarget?.title} ·{" "}
+              {deleteTarget && formatDateLong(deleteTarget.date)} às{" "}
+              {deleteTarget && formatTime(deleteTarget.time)}. A celebração e
+              suas alocações serão canceladas e sairão da lista principal. O
+              histórico será preservado em Mostrar canceladas.
+              {deleteTarget?.published &&
+                " Esta escala está publicada: ela sairá da visão dos servidores e os participantes serão avisados."}{" "}
+              Registros com respostas ou participação não podem ser excluídos
+              por esta ação.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={remove.isPending}
+              onClick={() => setDeleteTarget(null)}
+            >
+              Voltar
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={remove.isPending || !deleteTarget}
+              onClick={() =>
+                deleteTarget &&
+                remove.mutate({
+                  id: deleteTarget.id,
+                  confirmPublished: deleteTarget.published,
+                })
+              }
+            >
+              {remove.isPending ? "Excluindo…" : "Confirmar exclusão"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>

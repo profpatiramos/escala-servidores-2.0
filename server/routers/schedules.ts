@@ -45,6 +45,7 @@ import {
 } from "../trpc";
 
 import { ensureUnassignedRole } from "../services/unassignedRole";
+import { celebrationActivitySql } from "../services/celebrationActivity";
 
 const dateSchema = calendarDateSchema;
 const timeSchema = z
@@ -616,6 +617,122 @@ export const schedulesRouter = router({
         return { success: true } as const;
       }),
 
+    remove: coordinatorProcedure
+      .input(
+        z.object({
+          id: z.number().int().positive(),
+          confirmPublished: z.boolean().default(false),
+        })
+      )
+      .mutation(async ({ ctx, input }) => {
+        const db = await getDbOrThrow();
+        const removed = await db.transaction(async tx => {
+          await tx.execute(
+            sql`SELECT pg_advisory_xact_lock(${ctx.parishId},${input.id})`
+          );
+          const [event] = await tx
+            .select()
+            .from(celebrations)
+            .where(
+              and(
+                eq(celebrations.parishId, ctx.parishId),
+                eq(celebrations.id, input.id)
+              )
+            )
+            .limit(1)
+            .for("update");
+          if (!event) throw notFound("Celebração");
+          if (event.status !== "SCHEDULED")
+            throw badRequest("Esta celebração já foi encerrada ou cancelada.");
+          const [schedule] = await tx
+            .select()
+            .from(schedules)
+            .where(
+              and(
+                eq(schedules.parishId, ctx.parishId),
+                eq(schedules.celebrationId, input.id)
+              )
+            )
+            .limit(1)
+            .for("update");
+          if (
+            schedule &&
+            !["DRAFT", "PROPOSED", "UNDER_REVIEW", "PUBLISHED"].includes(
+              schedule.status
+            )
+          )
+            throw badRequest("Esta escala está encerrada.");
+          const [activity] = await tx
+            .select({
+              hasActivity: celebrationActivitySql(ctx.parishId, input.id),
+            })
+            .from(celebrations)
+            .where(
+              and(
+                eq(celebrations.parishId, ctx.parishId),
+                eq(celebrations.id, input.id)
+              )
+            )
+            .limit(1);
+          if (activity?.hasActivity)
+            throw badRequest(
+              "Esta celebração possui respostas ou registros de participação. Edite a escala existente para preservar o histórico."
+            );
+          if (schedule?.status === "PUBLISHED" && !input.confirmPublished)
+            throw badRequest(
+              "Confirme a exclusão desta escala publicada. Os participantes serão avisados."
+            );
+          await tx
+            .update(scheduleAssignments)
+            .set({ status: "CANCELLED" })
+            .where(
+              and(
+                eq(scheduleAssignments.parishId, ctx.parishId),
+                eq(scheduleAssignments.celebrationId, input.id),
+                eq(scheduleAssignments.status, "PENDING")
+              )
+            );
+          await tx
+            .update(schedules)
+            .set({ status: "CANCELLED" })
+            .where(
+              and(
+                eq(schedules.parishId, ctx.parishId),
+                eq(schedules.celebrationId, input.id)
+              )
+            );
+          await tx
+            .update(celebrations)
+            .set({ status: "CANCELLED" })
+            .where(
+              and(
+                eq(celebrations.parishId, ctx.parishId),
+                eq(celebrations.id, input.id)
+              )
+            );
+          return {
+            title: event.title,
+            date: event.date,
+            published: schedule?.status === "PUBLISHED",
+          };
+        });
+        await recordAudit(ctx.actor, {
+          action: "CELEBRATION_CANCELLED",
+          entityType: "celebration",
+          entityId: input.id,
+          metadata: { reason: "Exclusão pela lista de celebrações" },
+          ...requestMeta(ctx),
+        });
+        if (removed.published)
+          await notifyScheduleParticipants({
+            parishId: ctx.parishId,
+            celebrationId: input.id,
+            type: "SCHEDULE_CHANGED",
+            title: "Celebração cancelada",
+            body: `${removed.title} de ${formatDate(removed.date)} foi cancelada pela coordenação.`,
+          });
+        return { success: true } as const;
+      }),
     cancel: coordinatorProcedure
       .input(
         z.object({

@@ -30,6 +30,7 @@ import { recordAudit } from "../services/audit";
 import { notifyScheduleParticipants } from "../services/notifications";
 
 import { ensureUnassignedRole } from "../services/unassignedRole";
+import { celebrationActivitySql } from "../services/celebrationActivity";
 
 export const monthlyScheduleRouter = router({
   printMonth: coordinatorProcedure
@@ -183,12 +184,7 @@ export const monthlyScheduleRouter = router({
         const result = await tx.execute(sql`
           SELECT c.id, c.date::text AS date, c."startTime" AS time, c.title, c.notes,
             c.status AS "celebrationStatus", s.status AS "scheduleStatus", s."publishedAt",
-            EXISTS (SELECT 1 FROM schedule_assignments a WHERE a."celebrationId"=c.id AND a."parishId"=${ctx.parishId}
-              AND (a.status <> 'PENDING' AND a.status <> 'CANCELLED'
-                OR EXISTS (SELECT 1 FROM confirmations f WHERE f."assignmentId"=a.id)
-                OR EXISTS (SELECT 1 FROM attendance_records r WHERE r."assignmentId"=a.id)
-                OR EXISTS (SELECT 1 FROM audit_logs l WHERE l."parishId"=${ctx.parishId} AND l."entityType"='server_checkin' AND l."entityId"=a.id)
-                OR EXISTS (SELECT 1 FROM substitution_requests q WHERE q."assignmentId"=a.id))) AS "hasActivity"
+            ${celebrationActivitySql(ctx.parishId, sql`c.id`)} AS "hasActivity"
           FROM celebrations c JOIN schedules s ON s."celebrationId"=c.id AND s."parishId"=c."parishId"
           WHERE c."parishId"=${ctx.parishId} AND c.date BETWEEN ${from} AND ${to}
             AND c.status <> 'CANCELLED' AND c.notes LIKE 'Escala mensal.%'
