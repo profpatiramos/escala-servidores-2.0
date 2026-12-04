@@ -3,9 +3,33 @@ import {
   emptyMonthlyConfig,
   monthlyConfigSchema,
   monthlyPlan,
+  monthlyGenerationConfig,
 } from "../shared/monthlySchedule";
 
 describe("escala mensal", () => {
+  it("desabilita funções na geração e mantém as escolhas para reativar", () => {
+    const config = emptyMonthlyConfig();
+    config.teams[0].members = [{ serverId: 4, parishRoleId: 9 }];
+    config.teams[0].rolesEnabled = false;
+    expect(
+      monthlyGenerationConfig(config).teams[0].members[0].parishRoleId
+    ).toBe(0);
+    expect(config.teams[0].members[0].parishRoleId).toBe(9);
+    config.teams[0].rolesEnabled = true;
+    expect(
+      monthlyGenerationConfig(config).teams[0].members[0].parishRoleId
+    ).toBe(9);
+  });
+  it("mantém funções habilitadas em configurações anteriores sem a nova opção", () => {
+    const config = emptyMonthlyConfig();
+    const legacy = {
+      ...config,
+      teams: config.teams.map(({ rolesEnabled, ...team }) => team),
+    };
+    expect(
+      monthlyConfigSchema.parse(legacy).teams.every(team => team.rolesEnabled)
+    ).toBe(true);
+  });
   it("permite equipe sem função definida, mas exige servidor válido", () => {
     const config = emptyMonthlyConfig();
     config.teams[0].members = [{ serverId: 4, parishRoleId: 0 }];
@@ -38,10 +62,16 @@ describe("escala mensal", () => {
       ["2026-10-31", "2026-11-01"].includes(p.date)
     );
     expect(crossing).toHaveLength(4);
-    expect(crossing.every(p => p.occurrence === 5 && p.color === null)).toBe(true);
-    const first = november.filter(p => ["2026-11-07", "2026-11-08"].includes(p.date));
+    expect(crossing.every(p => p.occurrence === 5 && p.color === null)).toBe(
+      true
+    );
+    const first = november.filter(p =>
+      ["2026-11-07", "2026-11-08"].includes(p.date)
+    );
     expect(first).toHaveLength(4);
-    expect(first.every(p => p.occurrence === 1 && p.color === "GREEN")).toBe(true);
+    expect(first.every(p => p.occurrence === 1 && p.color === "GREEN")).toBe(
+      true
+    );
   });
 
   it("aplica a equipe do quinto fim de semana sem deslocar o rodízio de novembro", () => {
@@ -51,7 +81,9 @@ describe("escala mensal", () => {
       plan.filter(p => p.date === "2026-11-01").every(p => p.color === "BLUE")
     ).toBe(true);
     expect(
-      plan.filter(p => ["2026-11-28", "2026-11-29"].includes(p.date)).every(p => p.occurrence === 4)
+      plan
+        .filter(p => ["2026-11-28", "2026-11-29"].includes(p.date))
+        .every(p => p.occurrence === 4)
     ).toBe(true);
   });
   it("trata fevereiro bissexto e recusa mês inválido", () => {

@@ -9,6 +9,9 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("./db", () => ({ getDbOrThrow: mocks.db }));
 vi.mock("./services/audit", () => ({ recordAudit: mocks.audit }));
+vi.mock("./services/unassignedRole", () => ({
+  ensureUnassignedRole: async () => 99,
+}));
 vi.mock("./routers/schedules", () => ({
   schedulesRouter: {
     createCaller: () => ({
@@ -39,11 +42,12 @@ function caller(role = "COORDINATOR") {
 describe("API de escala mensal", () => {
   let created: Map<string, number>;
   let away: { serverId: number; startDate: string; endDate: string }[];
+  let config: ReturnType<typeof emptyMonthlyConfig>;
   beforeEach(() => {
     vi.clearAllMocks();
     created = new Map();
     away = [];
-    const config = emptyMonthlyConfig();
+    config = emptyMonthlyConfig();
     config.teams[0].members = [{ serverId: 12, parishRoleId: 3 }];
     mocks.db.mockResolvedValue({
       select: () => ({
@@ -90,6 +94,16 @@ describe("API de escala mensal", () => {
     await caller().generate({ year: 2026, month: 10 });
     expect(mocks.create).toHaveBeenCalledTimes(17);
     expect(mocks.assign).toHaveBeenCalledTimes(2);
+  });
+  it("gera os integrantes sem função específica quando desabilitada na equipe", async () => {
+    config.teams[0].rolesEnabled = false;
+    await caller().generate({ year: 2026, month: 10 });
+    expect(mocks.assign).toHaveBeenCalledWith(
+      expect.objectContaining({
+        assignments: [{ serverId: 12, parishRoleId: 99 }],
+      })
+    );
+    expect(config.teams[0].members[0].parishRoleId).toBe(3);
   });
   it("retorna bloqueios da validação em vez de afirmar que salvou a equipe", async () => {
     mocks.assign.mockResolvedValue({

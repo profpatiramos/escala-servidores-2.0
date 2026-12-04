@@ -21,6 +21,7 @@ import {
   emptyMonthlyConfig,
   monthlyConfigSchema,
   monthlyPlan,
+  monthlyGenerationConfig,
 } from "../../shared/monthlySchedule";
 import { getDbOrThrow } from "../db";
 import { badRequest, coordinatorProcedure, router } from "../trpc";
@@ -135,15 +136,17 @@ export const monthlyScheduleRouter = router({
         events: events
           .map(({ notes, ...event }) => {
             const team = savedMonthlyTeam(notes, event.date, event.time);
-            const members = parsedConfig.success
-              ? (parsedConfig.data.teams.find(
+            const configuredTeam = parsedConfig.success
+              ? parsedConfig.data.teams.find(
                   t => t.slot === team?.slot && t.color === team.key
-                )?.members ?? [])
-              : [];
+                )
+              : undefined;
+            const members = configuredTeam?.members ?? [];
             return {
               ...event,
               color: team?.color ?? null,
               group: team?.group ?? null,
+              rolesEnabled: configuredTeam?.rolesEnabled ?? true,
               people: monthlyPrintPeople(
                 people.filter(p => p.celebrationId === event.id),
                 members,
@@ -463,7 +466,7 @@ export const monthlyScheduleRouter = router({
       const parsed = monthlyConfigSchema.safeParse(settings?.monthlySchedule);
       if (!parsed.success)
         throw badRequest("Salve as equipes antes de gerar o mês.");
-      const config = parsed.data;
+      const config = monthlyGenerationConfig(parsed.data);
       const plan = monthlyPlan(input.year, input.month, config.fifth);
       const validSlots = new Set(
         plan.map(item => `${item.date}:${item.slot.id}`)

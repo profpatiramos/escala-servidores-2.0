@@ -4,6 +4,7 @@ import { trpc } from "@/lib/trpc";
 import { formatDate, errorMessage } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { monthlyPrintColors, monthlyTeamName } from "@shared/monthlyTeams";
+import { monthlyPrintWeekends } from "@shared/monthlyPrintLayout";
 
 export default function MonthlySchedulePrint({
   year,
@@ -21,91 +22,122 @@ export default function MonthlySchedulePrint({
     "pt-BR",
     { month: "long", year: "numeric", timeZone: "UTC" }
   );
+  const layout = monthlyPrintWeekends(data.data?.events ?? []);
+  type Event = NonNullable<typeof data.data>["events"][number];
+  const eventContent = (event: Event) => (
+    <>
+      <h3 className="monthly-event-title">
+        {event.color ? monthlyTeamName(event.color, event.group) : event.title}
+      </h3>
+      <p className="monthly-event-status">
+        {event.status === "PUBLISHED"
+          ? "Publicada"
+          : event.status === "PROPOSED"
+            ? "Proposta"
+            : event.status === "DRAFT"
+              ? "Rascunho"
+              : (event.status ?? "Sem escala")}
+      </p>
+      {event.people.length ? (
+        <table className="monthly-members">
+          <thead>
+            <tr>
+              <th>Servidor</th>
+              {event.rolesEnabled && <th>Função</th>}
+              <th>Observações</th>
+            </tr>
+          </thead>
+          <tbody>
+            {event.people.map(person => (
+              <tr key={`${person.serverId}:${person.role}`}>
+                <td>{person.name}</td>
+                {event.rolesEnabled && (
+                  <td>{person.role === "Não definida" ? "—" : person.role}</td>
+                )}
+                <td>{person.onVacation ? <strong>Em férias</strong> : "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="monthly-empty">Sem servidores alocados.</p>
+      )}
+    </>
+  );
   const content = () => (
     <>
-      <h1 style={{ fontSize: 22, fontWeight: 700, marginBottom: 8 }}>
-        Servidores do Altar · {label}
-      </h1>
-      <p style={{ marginBottom: 16 }}>
-        Escala salva · Sábado 19h: amarelo · Domingo 8h: verde · Domingo 10h:
-        laranja · Domingo 19h: azul · Equipes A e B
-      </p>
-      <table
-        style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}
-      >
-        <thead>
-          <tr>
-            <th>Data e horário</th>
-            <th>Equipe / situação</th>
-            <th>Servidores</th>
-          </tr>
-        </thead>
-        <tbody>
-          {data.data?.events.map(event => {
-            const palette = monthlyPrintColors[event.color ?? ""];
-            const color = palette?.ink ?? "#525252";
-            return (
-              <tr
-                key={event.id}
-                style={{
-                  borderLeft: `7px solid ${palette?.border ?? color}`,
-                  background: palette?.background ?? "#fafafa",
-                }}
-              >
-                <td style={{ width: "22%" }}>
-                  <strong>
-                    {formatDate(event.date)} · {event.time.slice(0, 5)}
-                  </strong>
-                  <br />
-                  {event.title}
-                </td>
-                <td style={{ width: "20%" }}>
-                  <strong style={{ color }}>
-                    {event.color
-                      ? monthlyTeamName(event.color, event.group)
-                      : "Sem equipe definida"}
-                  </strong>
-                  <br />
-                  {event.status === "PUBLISHED"
-                    ? "Publicada"
-                    : event.status === "PROPOSED"
-                      ? "Proposta"
-                      : event.status === "DRAFT"
-                        ? "Rascunho"
-                        : (event.status ?? "Sem escala")}
-                </td>
-                <td>
-                  {event.people.length
-                    ? event.people.map(person => (
-                        <div
-                          key={`${person.serverId}:${person.role}`}
-                          style={{ marginBottom: 3 }}
-                        >
-                          {person.name}
-                          {person.onVacation && <strong> — em férias</strong>}
-                          {person.role !== "Não definida"
-                            ? ` · ${person.role}`
-                            : ""}
-                        </div>
-                      ))
-                    : "Sem servidores alocados"}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      {layout.weekends.map((weekend, index) => (
+        <section className="monthly-weekend-page" key={weekend.saturday}>
+          <header className="monthly-page-header">
+            <h1>Servidores do Altar · {label}</h1>
+            <h2>
+              Fim de semana {index + 1} · {formatDate(weekend.saturday)} e{" "}
+              {formatDate(weekend.sunday)}
+            </h2>
+          </header>
+          <div className="monthly-weekend-grid">
+            {weekend.cards.map(card => {
+              const palette = monthlyPrintColors[card.slot.printColor];
+              return (
+                <article
+                  key={card.slot.id}
+                  className="monthly-weekend-card"
+                  style={{
+                    borderColor: palette.border,
+                    borderLeftWidth: 7,
+                    background: palette.background,
+                  }}
+                >
+                  <h2
+                    className="monthly-slot-title"
+                    style={{ color: palette.ink }}
+                  >
+                    {card.slot.label}
+                  </h2>
+                  <p className="monthly-card-date">{formatDate(card.date)}</p>
+                  {card.events.length ? (
+                    card.events.map(event => (
+                      <div key={event.id}>{eventContent(event)}</div>
+                    ))
+                  ) : (
+                    <p className="monthly-empty">
+                      Nenhuma celebração salva para este horário no mês
+                      selecionado.
+                    </p>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+      {layout.extras.length > 0 && (
+        <section className="monthly-weekend-page">
+          <header className="monthly-page-header">
+            <h1>Servidores do Altar · {label}</h1>
+            <h2>Celebrações extras</h2>
+          </header>
+          {layout.extras.map(event => (
+            <article className="monthly-weekend-card" key={event.id}>
+              <h2>
+                {formatDate(event.date)} · {event.time.slice(0, 5)}
+              </h2>
+              {eventContent(event)}
+            </article>
+          ))}
+        </section>
+      )}
       {!data.data?.events.length && <p>Nenhuma celebração salva neste mês.</p>}
     </>
   );
   return (
     <div className="space-y-3 rounded-lg border p-4">
-      <h3 className="font-medium">Imprimir escala com cores</h3>
+      <h3 className="font-medium">Imprimir escala por fim de semana</h3>
       <p className="text-sm text-muted-foreground">
-        Usa as celebrações e alocações já salvas, com os integrantes da equipe
-        que estão em férias identificados ao lado do nome. As cores dos horários
-        aparecem em faixas, títulos e fundos. Na janela de impressão, habilite
-        gráficos de segundo plano para preservar os fundos coloridos.
+        Uma página A4 por fim de semana, com quatro quadros: sábado 19h e
+        domingo 8h, 10h e 19h. A coluna Observações indica “Em férias”; Função
+        aparece quando habilitada na equipe. Na janela de impressão, habilite
+        gráficos de segundo plano para manter os fundos coloridos.
       </p>
       <Button
         variant="outline"
@@ -146,14 +178,32 @@ export default function MonthlySchedulePrint({
         </>
       )}
       <style>{`
-      .monthly-print-root { display:none; }
-      .monthly-print-preview td,.monthly-print-preview th,.monthly-print-root td,.monthly-print-root th {padding:8px;text-align:left;vertical-align:top;border-bottom:1px solid #ccc;}
-      @media print {
-        @page {size:A4 portrait;margin:12mm;}
-        body > *:not(.monthly-print-root) {display:none !important;}
-        .monthly-print-root {display:block !important;color:#111;background:white;font-family:Arial,sans-serif;print-color-adjust:exact;-webkit-print-color-adjust:exact;}
-        .monthly-print-root thead {display:table-header-group;}
-        .monthly-print-root tr {break-inside:avoid;}
+      .monthly-print-root{display:none;}
+      .monthly-page-header{margin-bottom:14px;}
+      .monthly-page-header h1{font-size:20px;font-weight:700;}
+      .monthly-page-header h2{font-size:15px;margin-top:4px;font-weight:600;}
+      .monthly-weekend-page{margin-bottom:24px;color:#111;}
+      .monthly-weekend-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+      .monthly-weekend-card{border:1px solid #bbb;border-radius:8px;padding:12px;min-height:270px;break-inside:avoid;}
+      .monthly-slot-title{font-size:17px;font-weight:700;}
+      .monthly-card-date{font-size:12px;margin-bottom:8px;}
+      .monthly-event-title{font-size:14px;font-weight:700;}
+      .monthly-event-status{font-size:10px;margin-bottom:6px;}
+      .monthly-members{width:100%;border-collapse:collapse;font-size:11px;}
+      .monthly-members th,.monthly-members td{text-align:left;vertical-align:top;padding:5px 3px;border-bottom:1px solid #ccc;overflow-wrap:anywhere;}
+      .monthly-members th:first-child{width:50%;}
+      .monthly-members tr{break-inside:avoid;}
+      .monthly-empty{font-size:12px;margin-top:14px;}
+      @media print{
+        @page{size:A4 portrait;margin:10mm;}
+        body>*:not(.monthly-print-root){display:none!important;}
+        .monthly-print-root{display:block!important;color:#111;background:white;font-family:Arial,sans-serif;print-color-adjust:exact;-webkit-print-color-adjust:exact;}
+        .monthly-print-root>.monthly-weekend-page+.monthly-weekend-page{break-before:page;page-break-before:always;}
+        .monthly-weekend-page{margin:0;}
+        .monthly-weekend-grid{gap:4mm;grid-template-rows:repeat(2,minmax(110mm,auto));}
+        .monthly-weekend-card{padding:3mm;border-radius:2mm;}
+        .monthly-members{font-size:10px;}
+        .monthly-members th,.monthly-members td{padding:4px 2px;}
       }
     `}</style>
     </div>

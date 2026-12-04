@@ -43,6 +43,7 @@ export const monthlyConfigSchema = z
           .object({
             slot: z.enum(["SAT19", "SUN08", "SUN10", "SUN19"]),
             color: z.enum(["GREEN", "BLUE"]),
+            rolesEnabled: z.boolean().default(true),
             members: z
               .array(
                 z.object({
@@ -72,10 +73,24 @@ export const emptyMonthlyConfig = (): MonthlyConfig => ({
     (["GREEN", "BLUE"] as const).map(color => ({
       slot: slot.id,
       color,
+      rolesEnabled: true,
       members: [],
     }))
   ),
 });
+
+export function monthlyGenerationConfig(config: MonthlyConfig): MonthlyConfig {
+  return {
+    ...config,
+    teams: config.teams.map(team => ({
+      ...team,
+      members: team.members.map(member => ({
+        ...member,
+        parishRoleId: team.rolesEnabled ? member.parishRoleId : 0,
+      })),
+    })),
+  };
+}
 
 export function monthlyPlan(
   year: number,

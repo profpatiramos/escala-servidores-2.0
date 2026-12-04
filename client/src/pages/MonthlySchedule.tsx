@@ -5,6 +5,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
 import { trpc } from "@/lib/trpc";
 import { errorMessage, formatDate } from "@/lib/format";
 import { monthlyBounds } from "@shared/monthlyReset";
@@ -67,6 +74,19 @@ export default function MonthlySchedule() {
     v => bounds && v.startDate <= bounds.to && v.endDate >= bounds.from
   );
   const [vacationServer, setVacationServer] = useState("");
+  const [vacationEditServer, setVacationEditServer] = useState<number | null>(
+    null
+  );
+  const removeVacation = trpc.availability.vacations.remove.useMutation({
+    onSuccess: () => {
+      void utils.availability.vacations.invalidate();
+      void utils.monthlySchedule.printMonth.invalidate();
+      toast.success(
+        "Férias desmarcadas. As escalas já salvas podem ser revisadas."
+      );
+    },
+    onError: error => toast.error(errorMessage(error)),
+  });
   const createVacation = trpc.availability.vacations.create.useMutation({
     onSuccess: () => {
       void utils.availability.vacations.invalidate();
@@ -254,6 +274,11 @@ export default function MonthlySchedule() {
         throw new Error("Mantenha os cabeçalhos do modelo Excel.");
       const next = emptyMonthlyConfig();
       next.fifth = config.fifth;
+      next.teams.forEach(team => {
+        team.rolesEnabled =
+          config.teams.find(t => t.slot === team.slot && t.color === team.color)
+            ?.rolesEnabled ?? true;
+      });
       let count = 0;
       sheet.eachRow((row, index) => {
         if (index === 1) return;
@@ -319,6 +344,55 @@ export default function MonthlySchedule() {
     );
   return (
     <div className="space-y-6">
+      <Dialog
+        open={vacationEditServer !== null}
+        onOpenChange={open => {
+          if (!open) setVacationEditServer(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Férias ·{" "}
+              {servers.data?.find(s => s.id === vacationEditServer)?.name}
+            </DialogTitle>
+            <DialogDescription>
+              Confira o período antes de desmarcar. A remoção vale para todo o
+              período indicado, inclusive se atravessar outros meses. As escalas
+              já salvas não serão alteradas.
+            </DialogDescription>
+          </DialogHeader>
+          {away
+            .filter(v => v.serverId === vacationEditServer)
+            .map(v => (
+              <div
+                key={v.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded border p-3"
+              >
+                <span>
+                  {formatDate(v.startDate)} a {formatDate(v.endDate)}
+                </span>
+                <Button
+                  variant="outline"
+                  disabled={removeVacation.isPending}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        `Desmarcar as férias de ${v.serverName}, de ${formatDate(v.startDate)} a ${formatDate(v.endDate)}?`
+                      )
+                    )
+                      removeVacation.mutate({ id: v.id });
+                  }}
+                >
+                  Desmarcar férias
+                </Button>
+              </div>
+            ))}
+          {!away.some(v => v.serverId === vacationEditServer) && (
+            <p>Sem férias registradas neste mês.</p>
+          )}
+        </DialogContent>
+      </Dialog>
       <Card>
         <CardContent className="space-y-3 p-4">
           <h2 className="font-semibold">Revisar cores de celebrações salvas</h2>
@@ -501,72 +575,137 @@ export default function MonthlySchedule() {
                     teamLetter(team.color)
                   )}
                 </h3>
-                {team.members.map((member, j) => (
-                  <div key={j} className="flex flex-wrap gap-2">
-                    <select
-                      aria-label={`Servidor ${j + 1} da equipe ${index + 1}`}
-                      className="min-w-0 flex-1 rounded border bg-background p-2 text-sm"
-                      value={member.serverId || ""}
-                      onChange={e =>
-                        changeMember(
-                          index,
-                          j,
-                          "serverId",
-                          Number(e.target.value)
-                        )
-                      }
-                    >
-                      <option value="">Servidor</option>
-                      {servers.data?.map(s => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                          {away.some(v => v.serverId === s.id)
-                            ? " — em férias"
-                            : ""}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      aria-label={`Função ${j + 1} da equipe ${index + 1}`}
-                      className="min-w-0 flex-1 rounded border bg-background p-2 text-sm"
-                      value={member.parishRoleId || ""}
-                      onChange={e =>
-                        changeMember(
-                          index,
-                          j,
-                          "parishRoleId",
-                          Number(e.target.value)
-                        )
-                      }
-                    >
-                      <option value="">Não definida</option>
-                      {roles.data?.map(r => (
-                        <option key={r.id} value={r.id}>
-                          {r.name}
-                        </option>
-                      ))}
-                    </select>
-                    <Button
-                      variant="ghost"
-                      aria-label={`Remover integrante ${j + 1} da equipe ${index + 1}`}
-                      onClick={() =>
-                        setDraft({
-                          ...config,
-                          teams: config.teams.map((t, i) =>
-                            i === index
-                              ? {
-                                  ...t,
-                                  members: t.members.filter((_, k) => k !== j),
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-pressed={team.rolesEnabled}
+                  onClick={() =>
+                    setDraft({
+                      ...config,
+                      teams: config.teams.map((t, i) =>
+                        i === index
+                          ? { ...t, rolesEnabled: !t.rolesEnabled }
+                          : t
+                      ),
+                    })
+                  }
+                >
+                  {team.rolesEnabled
+                    ? "Desabilitar funções"
+                    : "Habilitar funções"}
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  {team.rolesEnabled
+                    ? "Funções habilitadas: escolha a atribuição de cada servidor."
+                    : "Funções desabilitadas: a próxima geração usará função não definida. As escolhas anteriores ficam guardadas para reativar."}{" "}
+                  Salve as equipes para aplicar.
+                </p>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[480px] text-left text-sm">
+                    <thead>
+                      <tr>
+                        <th className="p-2">Servidor</th>
+                        {team.rolesEnabled && <th className="p-2">Função</th>}
+                        <th className="p-2">Observações</th>
+                        <th className="p-2">
+                          <span className="sr-only">Ações</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {team.members.map((member, j) => (
+                        <tr key={j} className="border-t">
+                          <td className="p-1">
+                            <select
+                              aria-label={`Servidor ${j + 1} da equipe ${index + 1}`}
+                              className="w-full min-w-[160px] rounded border bg-background p-2 text-sm"
+                              value={member.serverId || ""}
+                              onChange={e =>
+                                changeMember(
+                                  index,
+                                  j,
+                                  "serverId",
+                                  Number(e.target.value)
+                                )
+                              }
+                            >
+                              <option value="">Servidor</option>
+                              {servers.data?.map(s => (
+                                <option key={s.id} value={s.id}>
+                                  {s.name}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          {team.rolesEnabled && (
+                            <td className="p-1">
+                              <select
+                                aria-label={`Função ${j + 1} da equipe ${index + 1}`}
+                                className="w-full min-w-[120px] rounded border bg-background p-2 text-sm"
+                                value={member.parishRoleId || ""}
+                                onChange={e =>
+                                  changeMember(
+                                    index,
+                                    j,
+                                    "parishRoleId",
+                                    Number(e.target.value)
+                                  )
                                 }
-                              : t
-                          ),
-                        })
-                      }
-                    >
-                      Remover
-                    </Button>
-                  </div>
-                ))}
+                              >
+                                <option value="">Não definida</option>
+                                {roles.data?.map(r => (
+                                  <option key={r.id} value={r.id}>
+                                    {r.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                          )}
+                          <td className="p-2">
+                            {away.some(v => v.serverId === member.serverId) ? (
+                              <button
+                                type="button"
+                                className="whitespace-nowrap rounded bg-amber-100 px-2 py-1 text-xs font-medium text-amber-950 underline"
+                                aria-label={`Gerenciar férias de ${servers.data?.find(s => s.id === member.serverId)?.name ?? "servidor"}`}
+                                onClick={() =>
+                                  setVacationEditServer(member.serverId)
+                                }
+                              >
+                                Em férias · Desmarcar
+                              </button>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
+                          <td className="p-1">
+                            <Button
+                              variant="ghost"
+                              aria-label={`Remover integrante ${j + 1} da equipe ${index + 1}`}
+                              onClick={() =>
+                                setDraft({
+                                  ...config,
+                                  teams: config.teams.map((t, i) =>
+                                    i === index
+                                      ? {
+                                          ...t,
+                                          members: t.members.filter(
+                                            (_, k) => k !== j
+                                          ),
+                                        }
+                                      : t
+                                  ),
+                                })
+                              }
+                            >
+                              Remover
+                            </Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
                 <Button
                   variant="outline"
                   size="sm"
@@ -743,9 +882,9 @@ export default function MonthlySchedule() {
         <CardContent className="space-y-3 p-5">
           <h2 className="font-semibold">Servidores em férias · {month}</h2>
           <p className="text-sm text-muted-foreground">
-            O nome permanece nas equipes com a indicação “em férias”. Ao gerar,
-            ele não será escalado nas datas de férias. Esta marcação vale para o
-            mês selecionado; para ajustar datas ou retirar um período, use{" "}
+            A coluna Observações indica “Em férias”. Ao gerar, ele não será
+            escalado nas datas de férias. Esta marcação vale para o mês
+            selecionado; para ajustar datas ou retirar um período, use{" "}
             <Link href="/disponibilidade" className="underline">
               Disponibilidade → Férias
             </Link>
@@ -759,13 +898,11 @@ export default function MonthlySchedule() {
             onChange={event => setVacationServer(event.target.value)}
           >
             <option value="">Selecione o servidor</option>
-            {(servers.data ?? [])
-              .filter(server => !away.some(v => v.serverId === server.id))
-              .map(server => (
-                <option key={server.id} value={server.id}>
-                  {server.name}
-                </option>
-              ))}
+            {(servers.data ?? []).map(server => (
+              <option key={server.id} value={server.id}>
+                {server.name}
+              </option>
+            ))}
           </select>
           <Button
             variant="outline"
@@ -773,6 +910,7 @@ export default function MonthlySchedule() {
               !bounds ||
               !vacationServer ||
               createVacation.isPending ||
+              away.some(v => v.serverId === Number(vacationServer)) ||
               vacations.isLoading
             }
             onClick={() =>
@@ -787,9 +925,17 @@ export default function MonthlySchedule() {
           >
             Marcar em férias neste mês
           </Button>
+          {away.some(v => v.serverId === Number(vacationServer)) && (
+            <Button
+              variant="outline"
+              onClick={() => setVacationEditServer(Number(vacationServer))}
+            >
+              Desmarcar férias do servidor selecionado
+            </Button>
+          )}
           <p className="text-sm text-muted-foreground">
-            A indicação “em férias” aparece junto ao nome na equipe e na
-            impressão, sem uma lista separada no final.
+            A indicação “Em férias” aparece na coluna Observações da equipe e da
+            impressão.
           </p>
         </CardContent>
       </Card>
