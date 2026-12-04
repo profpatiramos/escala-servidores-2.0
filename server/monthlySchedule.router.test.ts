@@ -122,4 +122,34 @@ describe("API de escala mensal", () => {
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(mocks.db).not.toHaveBeenCalled();
   });
+  it("usa a equipe escolhida para uma data sem alterar o rodízio das demais", async () => {
+    await caller().generate({
+      year: 2026,
+      month: 10,
+      choices: [{ date: "2026-10-03", slot: "SAT19", color: "BLUE" }],
+    });
+    expect(mocks.assign).toHaveBeenCalledTimes(1);
+    const october3 = mocks.create.mock.calls
+      .map(call => call[0])
+      .find(item => item.date === "2026-10-03");
+    expect(october3.notes).toContain("Equipe B.");
+  });
+  it("recusa escolhas de outro mês ou repetidas antes de criar celebrações", async () => {
+    await expect(
+      caller().generate({
+        year: 2026,
+        month: 10,
+        choices: [{ date: "2026-11-07", slot: "SAT19", color: "BLUE" }],
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    const choice = {
+      date: "2026-10-03",
+      slot: "SAT19" as const,
+      color: "BLUE" as const,
+    };
+    await expect(
+      caller().generate({ year: 2026, month: 10, choices: [choice, choice] })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
 });

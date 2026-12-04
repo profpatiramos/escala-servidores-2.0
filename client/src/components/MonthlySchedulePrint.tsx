@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { trpc } from "@/lib/trpc";
 import { formatDate, errorMessage } from "@/lib/format";
 import { Button } from "@/components/ui/button";
+import { monthlyPrintColors } from "@shared/monthlyTeams";
 
 export default function MonthlySchedulePrint({
   year,
@@ -26,7 +27,8 @@ export default function MonthlySchedulePrint({
         Servidores do Altar · {label}
       </h1>
       <p style={{ marginBottom: 16 }}>
-        Escala salva · Equipe verde / Equipe azul
+        Escala salva · Sábado 19h: amarelo · Domingo 8h: verde · Domingo 10h:
+        laranja · Domingo 19h: azul · Equipes A e B
       </p>
       <table
         style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}
@@ -40,23 +42,14 @@ export default function MonthlySchedulePrint({
         </thead>
         <tbody>
           {data.data?.events.map(event => {
-            const color =
-              event.color === "verde"
-                ? "#166534"
-                : event.color === "azul"
-                  ? "#1e40af"
-                  : "#525252";
+            const palette = monthlyPrintColors[event.color ?? ""];
+            const color = palette?.ink ?? "#525252";
             return (
               <tr
                 key={event.id}
                 style={{
                   borderLeft: `7px solid ${color}`,
-                  background:
-                    event.color === "verde"
-                      ? "#f0fdf4"
-                      : event.color === "azul"
-                        ? "#eff6ff"
-                        : "#fafafa",
+                  background: palette?.background ?? "#fafafa",
                 }}
               >
                 <td style={{ width: "22%" }}>
@@ -68,7 +61,9 @@ export default function MonthlySchedulePrint({
                 </td>
                 <td style={{ width: "20%" }}>
                   <strong style={{ color }}>
-                    {event.color ? `Equipe ${event.color}` : "Sem cor definida"}
+                    {event.color
+                      ? `${event.color} · Equipe ${event.group ?? "a definir"}`
+                      : "Sem equipe definida"}
                   </strong>
                   <br />
                   {event.status === "PUBLISHED"
@@ -87,12 +82,10 @@ export default function MonthlySchedulePrint({
                           style={{ marginBottom: 3 }}
                         >
                           {person.name}
+                          {person.onVacation && <strong> — em férias</strong>}
                           {person.role !== "Não definida"
                             ? ` · ${person.role}`
                             : ""}
-                          {person.onVacation && (
-                            <strong> — em férias (revisar alocação)</strong>
-                          )}
                         </div>
                       ))
                     : "Sem servidores alocados"}
@@ -103,29 +96,16 @@ export default function MonthlySchedulePrint({
         </tbody>
       </table>
       {!data.data?.events.length && <p>Nenhuma celebração salva neste mês.</p>}
-      <h2 style={{ fontSize: 16, fontWeight: 700, marginTop: 20 }}>
-        Servidores em férias
-      </h2>
-      {data.data?.away.length ? (
-        <ul>
-          {data.data.away.map(person => (
-            <li key={person.serverId}>
-              {person.name} — <strong>em férias</strong>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p>Nenhum servidor em férias informado neste mês.</p>
-      )}
     </>
   );
   return (
     <div className="space-y-3 rounded-lg border p-4">
       <h3 className="font-medium">Imprimir escala com cores</h3>
       <p className="text-sm text-muted-foreground">
-        Usa as celebrações e alocações já salvas. Verde e azul aparecem em
-        faixas, títulos e fundos. Na janela de impressão, habilite gráficos de
-        segundo plano para preservar os fundos coloridos.
+        Usa as celebrações e alocações já salvas, com os integrantes da equipe
+        que estão em férias identificados ao lado do nome. As cores dos horários aparecem em faixas, títulos e fundos.
+        Na janela de impressão, habilite gráficos de segundo plano para
+        preservar os fundos coloridos.
       </p>
       <Button
         variant="outline"

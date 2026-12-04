@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { and, eq, inArray, sql, ne, gte, lte } from "drizzle-orm";
 import { monthlyBounds, monthlyResetBlock } from "../../shared/monthlyReset";
+import {
+  monthlyPrintPeople,
+  savedMonthlyTeam,
+  teamLetter,
+} from "../../shared/monthlyTeams";
+import { calendarDateSchema } from "../../shared/validation";
 import { reconcileMonthlyTeamLabel } from "../../shared/monthlyTeamLabels";
 import {
   altarServers,
@@ -34,6 +40,15 @@ export const monthlyScheduleRouter = router({
     .query(async ({ ctx, input }) => {
       const db = await getDbOrThrow();
       const { from, to } = monthlyBounds(input.year, input.month);
+      const [parish] = await db
+        .select({ settings: parishes.settings })
+        .from(parishes)
+        .where(eq(parishes.id, ctx.parishId))
+        .limit(1);
+      const settings = parish?.settings as Record<string, unknown> | null;
+      const parsedConfig = monthlyConfigSchema.safeParse(
+        settings?.monthlySchedule
+      );
       const events = await db
         .select({
           id: celebrations.id,
@@ -118,33 +133,26 @@ export const monthlyScheduleRouter = router({
         );
       return {
         events: events
-          .map(({ notes, ...event }) => ({
-            ...event,
-            color:
-              notes
-                ?.match(/^Escala mensal\. Equipe (verde|azul)\./i)?.[1]
-                .toLowerCase() ?? null,
-            people: people
-              .filter(p => p.celebrationId === event.id)
-              .map(p => ({
-                ...p,
-                onVacation: away.some(
-                  v =>
-                    v.serverId === p.serverId &&
-                    v.startDate <= event.date &&
-                    v.endDate >= event.date
-                ),
-              }))
-              .sort((a, b) => a.name.localeCompare(b.name, "pt-BR")),
-          }))
+          .map(({ notes, ...event }) => {
+            const team = savedMonthlyTeam(notes, event.date, event.time);
+            const members = parsedConfig.success
+              ? (parsedConfig.data.teams.find(
+                  t => t.slot === team?.slot && t.color === team.key
+                )?.members ?? [])
+              : [];
+            return {
+              ...event,
+              color: team?.color ?? null,
+              group: team?.group ?? null,
+              people: monthlyPrintPeople(
+                people.filter(p => p.celebrationId === event.id),
+                members,
+                away,
+                event.date
+              ),
+            };
+          })
           .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)),
-        away: away
-          .filter(
-            (v, index, all) =>
-              all.findIndex(other => other.serverId === v.serverId) === index
-          )
-          .map(v => ({ serverId: v.serverId, name: v.name }))
-          .sort((a, b) => a.name.localeCompare(b.name, "pt-BR")),
       };
     }),
   resetDrafts: coordinatorProcedure
@@ -432,6 +440,16 @@ export const monthlyScheduleRouter = router({
       z.object({
         year: z.number().int().min(2020).max(2100),
         month: z.number().int().min(1).max(12),
+        choices: z
+          .array(
+            z.object({
+              date: calendarDateSchema,
+              slot: z.enum(["SAT19", "SUN08", "SUN10", "SUN19"]),
+              color: z.enum(["GREEN", "BLUE"]),
+            })
+          )
+          .max(31)
+          .default([]),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -446,6 +464,18 @@ export const monthlyScheduleRouter = router({
       if (!parsed.success)
         throw badRequest("Salve as equipes antes de gerar o mês.");
       const config = parsed.data;
+      const plan = monthlyPlan(input.year, input.month, config.fifth);
+      const validSlots = new Set(
+        plan.map(item => `${item.date}:${item.slot.id}`)
+      );
+      const choices = new Map(
+        input.choices.map(c => [`${c.date}:${c.slot}`, c.color])
+      );
+      if (
+        choices.size !== input.choices.length ||
+        input.choices.some(c => !validSlots.has(`${c.date}:${c.slot}`))
+      )
+        throw badRequest("Confira as equipes escolhidas para o mês.");
       const bounds = monthlyBounds(input.year, input.month);
       const away = await db
         .select({
@@ -479,7 +509,13 @@ export const monthlyScheduleRouter = router({
         await lock.execute(
           sql`SELECT pg_advisory_xact_lock(${ctx.parishId}, ${input.year * 100 + input.month})`
         );
-        for (const item of monthlyPlan(input.year, input.month, config.fifth)) {
+        for (const original of plan) {
+          const item = {
+            ...original,
+            color:
+              choices.get(`${original.date}:${original.slot.id}`) ??
+              original.color,
+          };
           const [existing] = await db
             .select({ id: celebrations.id })
             .from(celebrations)
@@ -529,7 +565,7 @@ export const monthlyScheduleRouter = router({
               date: item.date,
               startTime: item.slot.startTime,
               endTime: item.slot.endTime,
-              notes: `Escala mensal. ${item.color ? `Equipe ${item.color === "GREEN" ? "verde" : "azul"}.` : "Quinto fim de semana: escolher equipe manualmente."} Conferir tipo de celebração e horários antes de publicar.`,
+              notes: `Escala mensal. ${item.color ? `Equipe ${teamLetter(item.color)}.` : "Quinto fim de semana: escolher equipe manualmente."} Conferir tipo de celebração e horários antes de publicar.`,
               needs: [...quantities].map(([parishRoleId, quantity]) => ({
                 parishRoleId,
                 quantity,

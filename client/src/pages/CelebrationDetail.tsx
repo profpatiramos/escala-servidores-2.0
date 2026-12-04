@@ -42,6 +42,7 @@ import { ScheduleStatusBadge } from "@/pages/Dashboard";
 import { errorMessage, formatDateLong, formatTime } from "@/lib/format";
 import { trpc } from "@/lib/trpc";
 import CelebrationTeamBadge from "@/components/CelebrationTeamBadge";
+import { savedMonthlyTeam } from "@shared/monthlyTeams";
 import CelebrationNeeds from "@/components/CelebrationNeeds";
 
 type DraftAssignment = {
@@ -166,6 +167,11 @@ export default function CelebrationDetail() {
   const { celebration, schedule, needs } = detail.data;
   const isPublished = schedule?.status === "PUBLISHED";
   const hasDraftChanges = draft !== null;
+  const monthlyTeam = savedMonthlyTeam(
+    celebration.notes,
+    celebration.date,
+    celebration.startTime
+  );
 
   return (
     <div className="space-y-6">
@@ -192,9 +198,8 @@ export default function CelebrationDetail() {
           </div>
           <div className="flex items-center gap-3">
             <CelebrationTeamBadge
-              color={celebration.notes
-                ?.match(/^Escala mensal\. Equipe (verde|azul)\./i)?.[1]
-                .toLowerCase()}
+              color={monthlyTeam?.color}
+              group={monthlyTeam?.group}
             />
             <ScheduleStatusBadge status={schedule?.status ?? null} />
             {schedule && schedule.version > 1 && (

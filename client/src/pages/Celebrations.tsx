@@ -196,7 +196,10 @@ export default function Celebrations() {
                         Celebração cancelada
                       </span>
                     )}
-                    <CelebrationTeamBadge color={celebration.teamColor} />
+                    <CelebrationTeamBadge
+                      color={celebration.teamColor}
+                      group={celebration.teamGroup}
+                    />
                     <ScheduleStatusBadge status={celebration.scheduleStatus} />
                   </div>
                 </div>

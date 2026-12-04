@@ -9,6 +9,7 @@ import { trpc } from "@/lib/trpc";
 import { errorMessage, formatDate } from "@/lib/format";
 import { monthlyBounds } from "@shared/monthlyReset";
 import MonthlySchedulePrint from "@/components/MonthlySchedulePrint";
+import { teamLetter, monthlyPrintColors } from "@shared/monthlyTeams";
 import {
   emptyMonthlyConfig,
   monthlyConfigSchema,
@@ -49,7 +50,13 @@ export default function MonthlySchedule() {
     year <= 2100 &&
     monthNumber >= 1 &&
     monthNumber <= 12;
-  const plan = validMonth ? monthlyPlan(year, monthNumber, config.fifth) : [];
+  const [choices, setChoices] = useState<Record<string, "GREEN" | "BLUE">>({});
+  const plan = validMonth
+    ? monthlyPlan(year, monthNumber, config.fifth).map(item => ({
+        ...item,
+        color: choices[`${item.date}:${item.slot.id}`] ?? item.color,
+      }))
+    : [];
   const bounds = validMonth ? monthlyBounds(year, monthNumber) : null;
   const vacations = trpc.availability.vacations.list.useQuery({});
   const away = (vacations.data ?? []).filter(
@@ -175,15 +182,10 @@ export default function MonthlySchedule() {
       config.teams.forEach(team => {
         const slot = MONTHLY_SLOTS.find(s => s.id === team.slot)!;
         if (!team.members.length)
-          sheet.addRow([
-            team.color === "GREEN" ? "Verde" : "Azul",
-            slot.label,
-            "",
-            "",
-          ]);
+          sheet.addRow([teamLetter(team.color), slot.label, "", ""]);
         team.members.forEach(member =>
           sheet.addRow([
-            team.color === "GREEN" ? "Verde" : "Azul",
+            teamLetter(team.color),
             slot.label,
             servers.data?.find(s => s.id === member.serverId)?.name ?? "",
             roles.data?.find(r => r.id === member.parishRoleId)?.name ?? "",
@@ -257,7 +259,10 @@ export default function MonthlySchedule() {
         if (!name && !role) return;
         const team = next.teams.find(
           t =>
-            normalize(t.color === "GREEN" ? "Verde" : "Azul") === color &&
+            [
+              normalize(teamLetter(t.color)!),
+              normalize(t.color === "GREEN" ? "Verde" : "Azul"),
+            ].includes(color) &&
             normalize(MONTHLY_SLOTS.find(s => s.id === t.slot)!.label) === slot
         );
         const foundServers = (servers.data ?? []).filter(
@@ -358,17 +363,20 @@ export default function MonthlySchedule() {
       <header>
         <h1 className="text-2xl font-semibold">Escala mensal</h1>
         <p className="text-sm text-muted-foreground">
-          Equipes fixas verde e azul. Gere rascunhos, revise e publique em
-          Celebrações.
+          Duas equipes por horário, A e B. As cores identificam os horários.
+          Gere rascunhos, revise e publique em Celebrações.
         </p>
       </header>
       <Card>
         <CardContent className="space-y-4 p-5">
           <h2 className="font-semibold">1. Configure as equipes</h2>
           <p className="text-sm">
-            Verde: primeiro e terceiro fins de semana. Azul: segundo e quarto.
-            Aos domingos às 10h, verde no primeiro e segundo; azul no terceiro e
-            quarto. Confira Missa ou Celebração da Palavra na revisão.
+            Sábado 19h: amarelo. Domingo 8h: verde. Domingo 10h: laranja.
+            Domingo 19h: azul. Equipe A no primeiro e terceiro fins de semana; B
+            no segundo e quarto. Aos domingos às 10h, A nos dois primeiros e B
+            nos dois últimos. Você pode escolher outra equipe para cada data
+            antes de gerar. As equipes já cadastradas foram mantidas: a antiga
+            verde corresponde à A e a antiga azul à B.
           </p>
           <div className="flex flex-wrap items-center gap-3">
             <Button
@@ -473,11 +481,19 @@ export default function MonthlySchedule() {
             {config.teams.map((team, index) => (
               <section
                 key={`${team.slot}:${team.color}`}
-                className={`space-y-3 rounded-lg border p-4 ${team.color === "GREEN" ? "border-green-300" : "border-blue-300"}`}
+                className="space-y-3 rounded-lg border p-4"
+                style={{
+                  borderColor:
+                    monthlyPrintColors[
+                      MONTHLY_SLOTS.find(s => s.id === team.slot)!.printColor
+                    ].ink,
+                  borderLeftWidth: 6,
+                }}
               >
                 <h3 className="font-medium">
-                  {MONTHLY_SLOTS.find(s => s.id === team.slot)?.label} ·{" "}
-                  {team.color === "GREEN" ? "Verde" : "Azul"}
+                  {MONTHLY_SLOTS.find(s => s.id === team.slot)?.label} · Equipe{" "}
+                  {teamLetter(team.color)} ·{" "}
+                  {MONTHLY_SLOTS.find(s => s.id === team.slot)!.printColor}
                 </h3>
                 {team.members.map((member, j) => (
                   <div key={j} className="flex flex-wrap gap-2">
@@ -585,8 +601,8 @@ export default function MonthlySchedule() {
             }
           >
             <option value="MANUAL">Escolher equipe manualmente</option>
-            <option value="GREEN">Equipe verde</option>
-            <option value="BLUE">Equipe azul</option>
+            <option value="GREEN">Equipe A</option>
+            <option value="BLUE">Equipe B</option>
           </select>
           <div>
             <Button
@@ -619,6 +635,7 @@ export default function MonthlySchedule() {
             disabled={working}
             onChange={e => {
               setMonth(e.target.value);
+              setChoices({});
               setResult([]);
             }}
           />
@@ -647,11 +664,27 @@ export default function MonthlySchedule() {
                     <td className="py-2">{formatDate(item.date)}</td>
                     <td>{item.slot.startTime}</td>
                     <td>
-                      {item.color === "GREEN"
-                        ? "Verde"
-                        : item.color === "BLUE"
-                          ? "Azul"
-                          : "Escolher manualmente"}
+                      <select
+                        aria-label={`Equipe de ${formatDate(item.date)} às ${item.slot.startTime}`}
+                        className="rounded border bg-background p-1"
+                        disabled={working}
+                        value={item.color ?? ""}
+                        onChange={event =>
+                          setChoices(current => ({
+                            ...current,
+                            [`${item.date}:${item.slot.id}`]: event.target
+                              .value as "GREEN" | "BLUE",
+                          }))
+                        }
+                      >
+                        {!item.color && (
+                          <option value="">Escolher equipe</option>
+                        )}
+                        <option value="GREEN">
+                          {item.slot.printColor} · A
+                        </option>
+                        <option value="BLUE">{item.slot.printColor} · B</option>
+                      </select>
                     </td>
                     <td>
                       {config.teams.find(
@@ -670,7 +703,23 @@ export default function MonthlySchedule() {
               draft !== null ||
               !config.teams.some(t => t.members.length)
             }
-            onClick={() => generate.mutate({ year, month: monthNumber })}
+            onClick={() =>
+              generate.mutate({
+                year,
+                month: monthNumber,
+                choices: plan.flatMap(item =>
+                  item.color
+                    ? [
+                        {
+                          date: item.date,
+                          slot: item.slot.id,
+                          color: item.color,
+                        },
+                      ]
+                    : []
+                ),
+              })
+            }
           >
             {generate.isPending
               ? "Gerando rascunhos…"
@@ -730,24 +779,10 @@ export default function MonthlySchedule() {
           >
             Marcar em férias neste mês
           </Button>
-          {vacations.isLoading ? (
-            <p>Carregando férias…</p>
-          ) : away.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              Nenhum servidor em férias neste mês.
-            </p>
-          ) : (
-            <ul className="space-y-2">
-              {away.map(v => (
-                <li key={v.id} className="flex flex-wrap items-center gap-2">
-                  <span>{v.serverName}</span>
-                  <span className="rounded bg-amber-100 px-2 py-1 text-xs font-medium text-amber-950">
-                    em férias
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
+          <p className="text-sm text-muted-foreground">
+            A indicação “em férias” aparece junto ao nome na equipe e na
+            impressão, sem uma lista separada no final.
+          </p>
         </CardContent>
       </Card>
       {validMonth && (

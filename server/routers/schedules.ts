@@ -17,6 +17,7 @@ import {
 import { and, asc, desc, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { calendarDateSchema } from "@shared/validation";
+import { savedMonthlyTeam } from "@shared/monthlyTeams";
 
 import {
   altarServers,
@@ -149,10 +150,8 @@ export const schedulesRouter = router({
           );
 
         return rows.map(({ notes, ...row }) => {
-          const teamColor =
-            notes
-              ?.match(/^Escala mensal\. Equipe (verde|azul)\./i)?.[1]
-              .toLowerCase() ?? null;
+          const monthlyTeam = savedMonthlyTeam(notes, row.date, row.startTime);
+          const teamColor = monthlyTeam?.color ?? null;
           const celebrationNeeds = needs.filter(
             n => n.celebrationId === row.id
           );
@@ -166,6 +165,7 @@ export const schedulesRouter = router({
           return {
             ...row,
             teamColor,
+            teamGroup: monthlyTeam?.group ?? null,
             needs: celebrationNeeds.map(n => ({
               parishRoleId: n.parishRoleId,
               roleName: n.roleName,
