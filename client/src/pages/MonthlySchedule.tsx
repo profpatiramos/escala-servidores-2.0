@@ -555,7 +555,7 @@ export default function MonthlySchedule() {
               </div>
             )}
           </div>
-          <fieldset disabled={working} className="grid gap-4 lg:grid-cols-2">
+          <fieldset disabled={working} className="grid gap-4 2xl:grid-cols-2">
             {config.teams.map((team, index) => (
               <section
                 key={`${team.slot}:${team.color}`}
