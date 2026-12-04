@@ -62,7 +62,7 @@ const ALLOWED_TRANSITIONS: Record<ScheduleStatus, ScheduleStatus[]> = {
   DRAFT: ["PROPOSED", "CANCELLED"],
   PROPOSED: ["UNDER_REVIEW", "PUBLISHED", "DRAFT", "CANCELLED"],
   UNDER_REVIEW: ["PUBLISHED", "PROPOSED", "DRAFT", "CANCELLED"],
-  PUBLISHED: ["ARCHIVED", "CANCELLED"],
+  PUBLISHED: ["DRAFT", "ARCHIVED", "CANCELLED"],
   CANCELLED: [],
   ARCHIVED: [],
 };
@@ -1139,6 +1139,16 @@ export const schedulesRouter = router({
         metadata: { from: schedule.status, to: input.status },
         ...requestMeta(ctx),
       });
+
+      if (schedule.status === "PUBLISHED" && input.status === "DRAFT") {
+        await notifyScheduleParticipants({
+          parishId: ctx.parishId,
+          celebrationId: input.celebrationId,
+          type: "SCHEDULE_CHANGED",
+          title: "Escala em edição",
+          body: "A coordenação retirou esta escala de publicação para fazer ajustes. Aguarde a nova publicação.",
+        });
+      }
 
       return { published: false, validation: null } as const;
     }),

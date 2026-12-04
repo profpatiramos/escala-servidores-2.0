@@ -22,7 +22,13 @@ import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -50,45 +56,52 @@ export default function CelebrationDetail() {
   const celebrationId = Number(params.id);
   const utils = trpc.useUtils();
 
-  const [picker, setPicker] = useState<{ parishRoleId: number; roleName: string } | null>(null);
+  const [picker, setPicker] = useState<{
+    parishRoleId: number;
+    roleName: string;
+  } | null>(null);
   const [draft, setDraft] = useState<DraftAssignment[] | null>(null);
+  const [unpublishOpen, setUnpublishOpen] = useState(false);
 
   const detail = trpc.schedules.get.useQuery(
     { celebrationId },
-    { enabled: Number.isFinite(celebrationId) && celebrationId > 0 },
+    { enabled: Number.isFinite(celebrationId) && celebrationId > 0 }
   );
 
   const validation = trpc.schedules.validate.useQuery(
     { celebrationId },
-    { enabled: Number.isFinite(celebrationId) && celebrationId > 0 },
+    { enabled: Number.isFinite(celebrationId) && celebrationId > 0 }
   );
 
   const eligible = trpc.schedules.eligibleServers.useQuery(
     { celebrationId, parishRoleId: picker?.parishRoleId ?? 0 },
-    { enabled: picker !== null },
+    { enabled: picker !== null }
   );
 
-  const addUnassigned = trpc.schedules.celebrations.addUnassignedSlot.useMutation({
-    onSuccess: async ({ parishRoleId }) => {
-      await utils.schedules.invalidate();
-      setPicker({ parishRoleId, roleName: "Não definida" });
-    },
-    onError: error => toast.error(errorMessage(error)),
-  });
+  const addUnassigned =
+    trpc.schedules.celebrations.addUnassignedSlot.useMutation({
+      onSuccess: async ({ parishRoleId }) => {
+        await utils.schedules.invalidate();
+        setPicker({ parishRoleId, roleName: "Não definida" });
+      },
+      onError: error => toast.error(errorMessage(error)),
+    });
   const setAssignments = trpc.schedules.setAssignments.useMutation({
     onSuccess: result => {
       void utils.schedules.invalidate();
       // O backend só grava quando não há impedimento. Se `saved` for falso, o
       // rascunho local é preservado para o coordenador ajustar sem perder o trabalho.
       if (!result.saved) {
-        toast.error("Há impedimentos que precisam ser resolvidos antes de gravar.");
+        toast.error(
+          "Há impedimentos que precisam ser resolvidos antes de gravar."
+        );
         return;
       }
       setDraft(null);
       toast.success(
         result.validation.warnings.length > 0
           ? "Escala salva com avisos. Revise antes de publicar."
-          : "Escala salva.",
+          : "Escala salva."
       );
     },
     onError: error => toast.error(errorMessage(error)),
@@ -96,15 +109,20 @@ export default function CelebrationDetail() {
 
   const setStatus = trpc.schedules.setStatus.useMutation({
     onSuccess: (data, variables) => {
-      void utils.schedules.invalidate();
+      void utils.invalidate();
+      setUnpublishOpen(false);
       if (variables.status === "PUBLISHED" && !data.published) {
-        toast.error("Há impedimentos que precisam ser resolvidos antes de publicar.");
+        toast.error(
+          "Há impedimentos que precisam ser resolvidos antes de publicar."
+        );
         return;
       }
       toast.success(
         variables.status === "PUBLISHED"
           ? "Escala publicada. Os servidores e responsáveis foram avisados."
-          : "Escala proposta. Revise a equipe e publique quando estiver pronta.",
+          : variables.status === "DRAFT"
+            ? "Escala despublicada. Edite, salve e publique novamente."
+            : "Escala proposta. Revise a equipe e publique quando estiver pronta."
       );
     },
     onError: error => toast.error(errorMessage(error)),
@@ -116,11 +134,11 @@ export default function CelebrationDetail() {
     return (detail.data?.assignments ?? [])
       .filter(a => a.status === "PENDING" || a.status === "CONFIRMED")
       .map(a => ({
-      serverId: a.serverId,
-      serverName: a.serverName,
-      parishRoleId: a.parishRoleId,
-      roleName: a.roleName,
-    }));
+        serverId: a.serverId,
+        serverName: a.serverName,
+        parishRoleId: a.parishRoleId,
+        roleName: a.roleName,
+      }));
   }, [draft, detail.data?.assignments]);
 
   if (detail.isLoading) {
@@ -162,15 +180,22 @@ export default function CelebrationDetail() {
 
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">{celebration.title}</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">
+              {celebration.title}
+            </h1>
             <p className="text-sm text-muted-foreground">
-              {formatDateLong(celebration.date)} · {formatTime(celebration.startTime)} às{" "}
+              {formatDateLong(celebration.date)} ·{" "}
+              {formatTime(celebration.startTime)} às{" "}
               {formatTime(celebration.endTime)}
               {celebration.location ? ` · ${celebration.location}` : ""}
             </p>
           </div>
           <div className="flex items-center gap-3">
-            <CelebrationTeamBadge color={celebration.notes?.match(/^Escala mensal\. Equipe (verde|azul)\./i)?.[1].toLowerCase()} />
+            <CelebrationTeamBadge
+              color={celebration.notes
+                ?.match(/^Escala mensal\. Equipe (verde|azul)\./i)?.[1]
+                .toLowerCase()}
+            />
             <ScheduleStatusBadge status={schedule?.status ?? null} />
             {schedule && schedule.version > 1 && (
               <Badge variant="outline">versão {schedule.version}</Badge>
@@ -179,17 +204,27 @@ export default function CelebrationDetail() {
         </div>
       </div>
 
-      <CelebrationNeeds celebrationId={celebrationId} needs={needs} assignedRoleIds={current.map(a => a.parishRoleId)} />
+      <CelebrationNeeds
+        celebrationId={celebrationId}
+        needs={needs}
+        assignedRoleIds={current.map(a => a.parishRoleId)}
+      />
 
-      <Button variant="outline" disabled={addUnassigned.isPending} onClick={() => addUnassigned.mutate({ celebrationId })}>Escalar sem função definida</Button>
+      <Button
+        variant="outline"
+        disabled={addUnassigned.isPending}
+        onClick={() => addUnassigned.mutate({ celebrationId })}
+      >
+        Escalar sem função definida
+      </Button>
 
       {isPublished && (
         <Alert>
           <Info className="h-4 w-4" />
           <AlertTitle>Esta escala já está publicada</AlertTitle>
           <AlertDescription>
-            Alterar as alocações agora gera uma nova versão e avisa novamente todos
-            os envolvidos, incluindo os responsáveis dos menores.
+            Alterar as alocações agora gera uma nova versão e avisa novamente
+            todos os envolvidos, incluindo os responsáveis dos menores.
           </AlertDescription>
         </Alert>
       )}
@@ -227,7 +262,9 @@ export default function CelebrationDetail() {
           <CardContent className="flex flex-col items-center gap-3 py-10 text-center">
             <Info className="h-8 w-8 text-muted-foreground" />
             <div>
-              <p className="font-medium">Nenhuma função definida para esta celebração</p>
+              <p className="font-medium">
+                Nenhuma função definida para esta celebração
+              </p>
               <p className="max-w-md text-sm text-muted-foreground">
                 Defina quantos servidores cada função precisa antes de montar a
                 escala. Sem isso o sistema não consegue avaliar se a equipe está
@@ -239,7 +276,9 @@ export default function CelebrationDetail() {
       ) : (
         <div className="space-y-4">
           {needs.map(need => {
-            const filled = current.filter(a => a.parishRoleId === need.parishRoleId);
+            const filled = current.filter(
+              a => a.parishRoleId === need.parishRoleId
+            );
             const missing = Math.max(0, need.quantity - filled.length);
 
             return (
@@ -247,7 +286,9 @@ export default function CelebrationDetail() {
                 <CardHeader className="pb-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <CardTitle className="text-base">{need.roleName}</CardTitle>
+                      <CardTitle className="text-base">
+                        {need.roleName}
+                      </CardTitle>
                       <CardDescription>
                         {filled.length} de {need.quantity} preenchidos
                         {need.requirements ? ` · ${need.requirements}` : ""}
@@ -269,7 +310,10 @@ export default function CelebrationDetail() {
                         variant="outline"
                         className="gap-2 bg-background"
                         onClick={() =>
-                          setPicker({ parishRoleId: need.parishRoleId, roleName: need.roleName })
+                          setPicker({
+                            parishRoleId: need.parishRoleId,
+                            roleName: need.roleName,
+                          })
                         }
                       >
                         <UserPlus className="h-4 w-4" />
@@ -290,7 +334,9 @@ export default function CelebrationDetail() {
                           key={`${assignment.parishRoleId}-${assignment.serverId}`}
                           className="flex items-center justify-between gap-3 py-2.5"
                         >
-                          <span className="text-sm font-medium">{assignment.serverName}</span>
+                          <span className="text-sm font-medium">
+                            {assignment.serverName}
+                          </span>
                           <Button
                             variant="ghost"
                             size="icon"
@@ -303,8 +349,8 @@ export default function CelebrationDetail() {
                                     !(
                                       a.serverId === assignment.serverId &&
                                       a.parishRoleId === assignment.parishRoleId
-                                    ),
-                                ),
+                                    )
+                                )
                               )
                             }
                           >
@@ -322,6 +368,15 @@ export default function CelebrationDetail() {
       )}
 
       <div className="flex flex-wrap items-center gap-3 border-t pt-6">
+        {isPublished && (
+          <Button
+            variant="outline"
+            disabled={setStatus.isPending || setAssignments.isPending}
+            onClick={() => setUnpublishOpen(true)}
+          >
+            Despublicar para editar
+          </Button>
+        )}
         <Button
           onClick={() =>
             setAssignments.mutate({
@@ -334,27 +389,38 @@ export default function CelebrationDetail() {
           }
           disabled={setAssignments.isPending || !hasDraftChanges}
         >
-          {setAssignments.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+          {setAssignments.isPending && (
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          )}
           Salvar escala
         </Button>
 
-        {schedule && ["DRAFT", "PROPOSED", "UNDER_REVIEW"].includes(schedule.status) && (
-          <Button
-            variant="default"
-            className="gap-2"
-            onClick={() => setStatus.mutate({ celebrationId, status: schedule.status === "DRAFT" ? "PROPOSED" : "PUBLISHED" })}
-            disabled={
-              setStatus.isPending ||
-              hasDraftChanges ||
-              current.length === 0 ||
-              needs.length === 0 ||
-              (validation.data?.blocking.length ?? 0) > 0
-            }
-          >
-            <Send className="h-4 w-4" />
-            {schedule.status === "DRAFT" ? "Propor escala" : "Publicar escala"}
-          </Button>
-        )}
+        {schedule &&
+          ["DRAFT", "PROPOSED", "UNDER_REVIEW"].includes(schedule.status) && (
+            <Button
+              variant="default"
+              className="gap-2"
+              onClick={() =>
+                setStatus.mutate({
+                  celebrationId,
+                  status:
+                    schedule.status === "DRAFT" ? "PROPOSED" : "PUBLISHED",
+                })
+              }
+              disabled={
+                setStatus.isPending ||
+                hasDraftChanges ||
+                current.length === 0 ||
+                needs.length === 0 ||
+                (validation.data?.blocking.length ?? 0) > 0
+              }
+            >
+              <Send className="h-4 w-4" />
+              {schedule.status === "DRAFT"
+                ? "Propor escala"
+                : "Publicar escala"}
+            </Button>
+          )}
 
         {hasDraftChanges && (
           <Button variant="ghost" onClick={() => setDraft(null)}>
@@ -369,12 +435,48 @@ export default function CelebrationDetail() {
         )}
       </div>
 
-      <Dialog open={picker !== null} onOpenChange={open => !open && setPicker(null)}>
+      <Dialog open={unpublishOpen} onOpenChange={setUnpublishOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Despublicar esta escala?</DialogTitle>
+            <DialogDescription>
+              A escala voltará a rascunho e ficará fora da lista de escalas
+              publicadas dos servidores e responsáveis até ser publicada
+              novamente. A equipe atual, confirmações, presenças e pontos
+              registrados serão preservados. Os participantes receberão um aviso
+              de que a escala está em edição.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={setStatus.isPending}
+              onClick={() => setUnpublishOpen(false)}
+            >
+              Voltar
+            </Button>
+            <Button
+              disabled={setStatus.isPending}
+              onClick={() =>
+                setStatus.mutate({ celebrationId, status: "DRAFT" })
+              }
+            >
+              {setStatus.isPending ? "Despublicando…" : "Despublicar e editar"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={picker !== null}
+        onOpenChange={open => !open && setPicker(null)}
+      >
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Escalar em {picker?.roleName}</DialogTitle>
             <DialogDescription>
-              A lista inclui os servidores ativos. Quando alguém não pode servir nesta função ou horário, o motivo aparece junto ao nome.
+              A lista inclui os servidores ativos. Quando alguém não pode servir
+              nesta função ou horário, o motivo aparece junto ao nome.
             </DialogDescription>
           </DialogHeader>
 
@@ -388,8 +490,8 @@ export default function CelebrationDetail() {
             <div className="py-6 text-center">
               <p className="font-medium">Ninguém disponível para esta função</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                Verifique as habilitações dos servidores, as férias cadastradas e a
-                disponibilidade no dia da semana da celebração.
+                Verifique as habilitações dos servidores, as férias cadastradas
+                e a disponibilidade no dia da semana da celebração.
               </p>
             </div>
           ) : (
@@ -400,8 +502,8 @@ export default function CelebrationDetail() {
                     !current.some(
                       a =>
                         a.serverId === candidate.serverId &&
-                        a.parishRoleId === picker?.parishRoleId,
-                    ),
+                        a.parishRoleId === picker?.parishRoleId
+                    )
                 )
                 .map(candidate => (
                   <li key={candidate.serverId}>
@@ -426,7 +528,8 @@ export default function CelebrationDetail() {
                       <div>
                         <p className="text-sm font-medium">{candidate.name}</p>
                         <p className="text-xs text-muted-foreground">
-                          {candidate.blockedReason ?? `${candidate.age} anos · ${candidate.recentAssignments} escalas recentes`}
+                          {candidate.blockedReason ??
+                            `${candidate.age} anos · ${candidate.recentAssignments} escalas recentes`}
                         </p>
                       </div>
                       {candidate.preferenceScore > 0 && (
