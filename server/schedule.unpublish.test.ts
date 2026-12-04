@@ -6,6 +6,7 @@ const fixture = vi.hoisted(() => ({
   writes: [] as { table: unknown; value: any }[],
   audit: vi.fn(),
   notify: vi.fn(),
+  valid: true,
 }));
 vi.mock("./services/audit", () => ({ recordAudit: fixture.audit }));
 vi.mock("./services/notifications", () => ({
@@ -13,8 +14,8 @@ vi.mock("./services/notifications", () => ({
 }));
 vi.mock("./services/scheduleValidation", () => ({
   validateAssignments: async () => ({
-    valid: true,
-    blocking: [],
+    valid: fixture.valid,
+    blocking: fixture.valid ? [] : [{ message: "Servidor indisponível" }],
     warnings: [],
   }),
   listEligibleServers: vi.fn(),
@@ -68,8 +69,27 @@ describe("despublicar escala", () => {
   beforeEach(() => {
     fixture.status = "PUBLISHED";
     fixture.changed = true;
+    fixture.valid = true;
     fixture.writes = [];
     vi.clearAllMocks();
+  });
+  it("publica diretamente um rascunho e mantém a validação dos impedimentos", async () => {
+    fixture.status = "DRAFT";
+    fixture.valid = false;
+    await expect(
+      caller().setStatus({ celebrationId: 8, status: "PUBLISHED" })
+    ).resolves.toMatchObject({ published: false });
+    expect(fixture.writes).toHaveLength(0);
+    expect(fixture.notify).not.toHaveBeenCalled();
+    fixture.valid = true;
+    await expect(
+      caller().setStatus({ celebrationId: 8, status: "PUBLISHED" })
+    ).resolves.toMatchObject({ published: true });
+    expect(fixture.writes[0].value).toMatchObject({
+      status: "PUBLISHED",
+      version: 4,
+    });
+    expect(fixture.notify).toHaveBeenCalledTimes(1);
   });
   it("volta a rascunho sem apagar publicação anterior, alocações ou histórico", async () => {
     await caller().setStatus({ celebrationId: 8, status: "DRAFT" });

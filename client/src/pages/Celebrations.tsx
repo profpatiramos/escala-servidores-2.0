@@ -57,6 +57,29 @@ export default function Celebrations() {
   const [to, setTo] = useState(() => isoDate(60));
   const [createOpen, setCreateOpen] = useState(false);
   const [showCancelled, setShowCancelled] = useState(false);
+  const [publishTarget, setPublishTarget] = useState<{
+    id: number;
+    title: string;
+    date: string;
+    time: string;
+  } | null>(null);
+  const [publishIssues, setPublishIssues] = useState<string[]>([]);
+  const publish = trpc.schedules.setStatus.useMutation({
+    onSuccess: result => {
+      if (!result.published) {
+        setPublishIssues(
+          result.validation?.blocking.map(issue => issue.message) ?? [
+            "Revise a escala antes de publicar.",
+          ]
+        );
+        return;
+      }
+      void utils.invalidate();
+      setPublishTarget(null);
+      toast.success("Escala publicada. Os participantes foram avisados.");
+    },
+    onError: error => setPublishIssues([errorMessage(error)]),
+  });
   const [deleteTarget, setDeleteTarget] = useState<{
     id: number;
     title: string;
@@ -257,11 +280,87 @@ export default function Celebrations() {
                   Excluir
                 </Button>
               )}
+              {celebration.status === "SCHEDULED" &&
+                ["DRAFT", "PROPOSED", "UNDER_REVIEW"].includes(
+                  celebration.scheduleStatus ?? ""
+                ) && (
+                  <Button
+                    disabled={publish.isPending}
+                    onClick={() => {
+                      setPublishIssues([]);
+                      setPublishTarget({
+                        id: celebration.id,
+                        title: celebration.title,
+                        date: celebration.date,
+                        time: celebration.startTime,
+                      });
+                    }}
+                  >
+                    Publicar
+                  </Button>
+                )}
             </div>
           ))}
         </div>
       )}
 
+      <Dialog
+        open={publishTarget !== null}
+        onOpenChange={open => {
+          if (!open && !publish.isPending) setPublishTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Publicar escala?</DialogTitle>
+            <DialogDescription>
+              {publishTarget?.title} ·{" "}
+              {publishTarget && formatDateLong(publishTarget.date)} às{" "}
+              {publishTarget && formatTime(publishTarget.time)}. A publicação
+              usa os integrantes já salvos, valida os impedimentos e avisa os
+              servidores e responsáveis.
+            </DialogDescription>
+          </DialogHeader>
+          {publishIssues.length > 0 && (
+            <div role="alert" className="space-y-2 text-sm text-destructive">
+              <p>Resolva os impedimentos antes de publicar:</p>
+              <ul className="list-disc pl-5">
+                {publishIssues.map((issue, index) => (
+                  <li key={index}>{issue}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={publish.isPending}
+              onClick={() => setPublishTarget(null)}
+            >
+              Voltar
+            </Button>
+            {publishTarget && (
+              <Button variant="outline" asChild>
+                <Link href={`/celebracoes/${publishTarget.id}`}>
+                  Abrir e revisar escala
+                </Link>
+              </Button>
+            )}
+            <Button
+              disabled={publish.isPending || !publishTarget}
+              onClick={() =>
+                publishTarget &&
+                publish.mutate({
+                  celebrationId: publishTarget.id,
+                  status: "PUBLISHED",
+                })
+              }
+            >
+              {publish.isPending ? "Publicando…" : "Confirmar publicação"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={deleteTarget !== null}
         onOpenChange={open => {

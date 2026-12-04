@@ -58,10 +58,10 @@ function normalizeTime(value: string): string {
 
 /**
  * Transições permitidas no fluxo de status da escala.
- * Publicar exige passar por proposta ou revisão; nunca se salta do rascunho.
+ * A publicação pode partir do rascunho e sempre revalida as alocações.
  */
 const ALLOWED_TRANSITIONS: Record<ScheduleStatus, ScheduleStatus[]> = {
-  DRAFT: ["PROPOSED", "CANCELLED"],
+  DRAFT: ["PROPOSED", "PUBLISHED", "CANCELLED"],
   PROPOSED: ["UNDER_REVIEW", "PUBLISHED", "DRAFT", "CANCELLED"],
   UNDER_REVIEW: ["PUBLISHED", "PROPOSED", "DRAFT", "CANCELLED"],
   PUBLISHED: ["DRAFT", "ARCHIVED", "CANCELLED"],

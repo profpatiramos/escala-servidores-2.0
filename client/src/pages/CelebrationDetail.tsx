@@ -408,8 +408,7 @@ export default function CelebrationDetail() {
               onClick={() =>
                 setStatus.mutate({
                   celebrationId,
-                  status:
-                    schedule.status === "DRAFT" ? "PROPOSED" : "PUBLISHED",
+                  status: "PUBLISHED",
                 })
               }
               disabled={
@@ -421,9 +420,7 @@ export default function CelebrationDetail() {
               }
             >
               <Send className="h-4 w-4" />
-              {schedule.status === "DRAFT"
-                ? "Propor escala"
-                : "Publicar escala"}
+              Publicar escala
             </Button>
           )}
 
