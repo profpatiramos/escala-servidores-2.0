@@ -472,6 +472,16 @@ export const monthlyScheduleRouter = router({
           )
           .max(31)
           .default([]),
+        selected: z
+          .array(
+            z.object({
+              date: calendarDateSchema,
+              slot: z.enum(["SAT19", "SUN08", "SUN10", "SUN19"]),
+            })
+          )
+          .min(1, "Selecione pelo menos uma celebração.")
+          .max(31)
+          .optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -490,6 +500,17 @@ export const monthlyScheduleRouter = router({
       const validSlots = new Set(
         plan.map(item => `${item.date}:${item.slot.id}`)
       );
+      const selected = input.selected
+        ? new Set(input.selected.map(item => `${item.date}:${item.slot}`))
+        : validSlots;
+      if (
+        input.selected &&
+        (selected.size !== input.selected.length ||
+          [...selected].some(key => !validSlots.has(key)))
+      )
+        throw badRequest(
+          "Confira as datas e horários selecionados para o mês."
+        );
       const choices = new Map(
         input.choices.map(c => [`${c.date}:${c.slot}`, c.color])
       );
@@ -532,6 +553,7 @@ export const monthlyScheduleRouter = router({
           sql`SELECT pg_advisory_xact_lock(${ctx.parishId}, ${input.year * 100 + input.month})`
         );
         for (const original of plan) {
+          if (!selected.has(`${original.date}:${original.slot.id}`)) continue;
           const item = {
             ...original,
             color:

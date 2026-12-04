@@ -95,6 +95,45 @@ describe("API de escala mensal", () => {
     expect(mocks.create).toHaveBeenCalledTimes(17);
     expect(mocks.assign).toHaveBeenCalledTimes(2);
   });
+  it("gera apenas os horários selecionados e preserva existentes ao repetir", async () => {
+    const input = {
+      year: 2026,
+      month: 12,
+      selected: [
+        { date: "2026-12-05", slot: "SAT19" as const },
+        { date: "2026-12-06", slot: "SUN10" as const },
+      ],
+      choices: [
+        { date: "2026-12-05", slot: "SAT19" as const, color: "BLUE" as const },
+      ],
+    };
+    const rows = await caller().generate(input);
+    expect(rows.map(row => `${row.date}:${row.time}`)).toEqual([
+      "2026-12-05:19:00",
+      "2026-12-06:10:00",
+    ]);
+    expect(mocks.create).toHaveBeenCalledTimes(2);
+    expect(mocks.create.mock.calls[0][0].notes).toContain("Equipe B.");
+    await caller().generate(input);
+    expect(mocks.create).toHaveBeenCalledTimes(2);
+  });
+  it("recusa seleção vazia, repetida ou fora das datas e horários do mês", async () => {
+    for (const selected of [
+      [],
+      [{ date: "2026-11-07", slot: "SAT19" as const }],
+      [{ date: "2026-12-05", slot: "SUN08" as const }],
+      [
+        { date: "2026-12-05", slot: "SAT19" as const },
+        { date: "2026-12-05", slot: "SAT19" as const },
+      ],
+    ]) {
+      await expect(
+        caller().generate({ year: 2026, month: 12, selected })
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    }
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.assign).not.toHaveBeenCalled();
+  });
   it("gera os integrantes sem função específica quando desabilitada na equipe", async () => {
     config.teams[0].rolesEnabled = false;
     await caller().generate({ year: 2026, month: 10 });

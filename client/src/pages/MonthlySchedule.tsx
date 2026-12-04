@@ -62,12 +62,16 @@ export default function MonthlySchedule() {
     monthNumber >= 1 &&
     monthNumber <= 12;
   const [choices, setChoices] = useState<Record<string, "GREEN" | "BLUE">>({});
+  const [excluded, setExcluded] = useState<string[]>([]);
   const plan = validMonth
     ? monthlyPlan(year, monthNumber, config.fifth).map(item => ({
         ...item,
         color: choices[`${item.date}:${item.slot.id}`] ?? item.color,
       }))
     : [];
+  const selectedPlan = plan.filter(
+    item => !excluded.includes(`${item.date}:${item.slot.id}`)
+  );
   const bounds = validMonth ? monthlyBounds(year, monthNumber) : null;
   const vacations = trpc.availability.vacations.list.useQuery({});
   const away = (vacations.data ?? []).filter(
@@ -792,22 +796,45 @@ export default function MonthlySchedule() {
             onChange={e => {
               setMonth(e.target.value);
               setChoices({});
+              setExcluded([]);
               setResult([]);
             }}
           />
           <p className="text-sm">
-            {plan.length} celebrações. Horários de término sugeridos: 1h15 após
-            o início. Ajuste na revisão. Festas e celebrações extras podem ser
-            incluídas em{" "}
+            {selectedPlan.length} de {plan.length} celebrações selecionadas.
+            Marque apenas as datas e horários que deseja gerar. Horários de
+            término sugeridos: 1h15 após o início. Ajuste na revisão. Festas e
+            celebrações extras podem ser incluídas em{" "}
             <Link href="/celebracoes" className="underline">
               Celebrações
             </Link>
             .
           </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              disabled={working || !plan.length}
+              onClick={() => setExcluded([])}
+            >
+              Marcar todas
+            </Button>
+            <Button
+              variant="outline"
+              disabled={working || !plan.length}
+              onClick={() =>
+                setExcluded(plan.map(item => `${item.date}:${item.slot.id}`))
+              }
+            >
+              Desmarcar todas
+            </Button>
+          </div>
           <div className="max-h-80 overflow-auto">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr>
+                  <th>
+                    <span className="sr-only">Incluir celebração</span>
+                  </th>
                   <th>Data</th>
                   <th>Horário</th>
                   <th>Equipe</th>
@@ -817,6 +844,24 @@ export default function MonthlySchedule() {
               <tbody>
                 {plan.map(item => (
                   <tr key={`${item.date}:${item.slot.id}`} className="border-t">
+                    <td className="pr-3">
+                      <input
+                        type="checkbox"
+                        aria-label={`Incluir ${formatDate(item.date)} às ${item.slot.startTime}`}
+                        checked={
+                          !excluded.includes(`${item.date}:${item.slot.id}`)
+                        }
+                        disabled={working}
+                        onChange={event => {
+                          const key = `${item.date}:${item.slot.id}`;
+                          setExcluded(current =>
+                            event.target.checked
+                              ? current.filter(value => value !== key)
+                              : [...current, key]
+                          );
+                        }}
+                      />
+                    </td>
                     <td className="py-2">{formatDate(item.date)}</td>
                     <td>{item.slot.startTime}</td>
                     <td>
@@ -858,6 +903,7 @@ export default function MonthlySchedule() {
             disabled={
               working ||
               !validMonth ||
+              !selectedPlan.length ||
               draft !== null ||
               !config.teams.some(t => t.members.length)
             }
@@ -865,7 +911,11 @@ export default function MonthlySchedule() {
               generate.mutate({
                 year,
                 month: monthNumber,
-                choices: plan.flatMap(item =>
+                selected: selectedPlan.map(item => ({
+                  date: item.date,
+                  slot: item.slot.id,
+                })),
+                choices: selectedPlan.flatMap(item =>
                   item.color
                     ? [
                         {
@@ -881,7 +931,7 @@ export default function MonthlySchedule() {
           >
             {generate.isPending
               ? "Gerando rascunhos…"
-              : "Gerar mês em rascunho"}
+              : "Gerar celebrações selecionadas"}
           </Button>
           <p className="text-xs text-muted-foreground">
             Celebrações já existentes na mesma data e horário serão preservadas.
