@@ -188,9 +188,7 @@ export function RecognitionPodium({
   const ranked = recognitionRanking(entries);
   // Keep every tied participant at the same position, including on the podium.
   const top = ranked.filter(entry => entry.position <= 3);
-  const positions = [2, 1, 3].filter(position =>
-    top.some(entry => entry.position === position)
-  );
+  const positions = [2, 1, 3];
   const palette: Record<number, string> = {
     1: "border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100",
     2: "border-sky-200 bg-sky-50 text-sky-950 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-100",
@@ -227,6 +225,13 @@ export function RecognitionPodium({
                 )}
               </div>
               <p className="text-2xl font-black">{position}º</p>
+              {!top.some(entry => entry.position === position) && (
+                <p className="mt-2 break-words text-xs font-medium">
+                  {ranked.length >= position
+                    ? "Posição não ocupada por empate"
+                    : "Aguardando participante"}
+                </p>
+              )}
               {top
                 .filter(entry => entry.position === position)
                 .map(entry => (
