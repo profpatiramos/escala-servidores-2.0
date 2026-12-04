@@ -1,3 +1,4 @@
+import { monthlyTeamName } from "@shared/monthlyTeams";
 export default function CelebrationTeamBadge({
   color,
   group,
@@ -18,7 +19,7 @@ export default function CelebrationTeamBadge({
               : "rounded-full bg-blue-100 px-2.5 py-1 text-xs font-medium text-blue-900 dark:bg-blue-950 dark:text-blue-200"
       }
     >
-      {color} · Equipe {group ?? "a definir"}
+      {monthlyTeamName(color, group)}
     </span>
   );
 }

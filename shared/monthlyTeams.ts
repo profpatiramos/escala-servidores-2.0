@@ -1,4 +1,7 @@
 import { MONTHLY_SLOTS } from "./monthlySchedule";
+export function monthlyTeamName(color: string, group?: string | null) {
+  return `Equipe ${color.charAt(0).toUpperCase() + color.slice(1)} ${group ?? "a definir"}`;
+}
 
 // Existing GREEN/BLUE keys are retained so saved memberships remain intact.
 export const teamLetter = (key: string | null) =>

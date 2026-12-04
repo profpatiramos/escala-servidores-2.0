@@ -9,7 +9,11 @@ import { trpc } from "@/lib/trpc";
 import { errorMessage, formatDate } from "@/lib/format";
 import { monthlyBounds } from "@shared/monthlyReset";
 import MonthlySchedulePrint from "@/components/MonthlySchedulePrint";
-import { teamLetter, monthlyPrintColors } from "@shared/monthlyTeams";
+import {
+  teamLetter,
+  monthlyPrintColors,
+  monthlyTeamName,
+} from "@shared/monthlyTeams";
 import {
   emptyMonthlyConfig,
   monthlyConfigSchema,
@@ -491,9 +495,11 @@ export default function MonthlySchedule() {
                 }}
               >
                 <h3 className="font-medium">
-                  {MONTHLY_SLOTS.find(s => s.id === team.slot)?.label} · Equipe{" "}
-                  {teamLetter(team.color)} ·{" "}
-                  {MONTHLY_SLOTS.find(s => s.id === team.slot)!.printColor}
+                  {MONTHLY_SLOTS.find(s => s.id === team.slot)?.label} ·{" "}
+                  {monthlyTeamName(
+                    MONTHLY_SLOTS.find(s => s.id === team.slot)!.printColor,
+                    teamLetter(team.color)
+                  )}
                 </h3>
                 {team.members.map((member, j) => (
                   <div key={j} className="flex flex-wrap gap-2">
@@ -681,9 +687,11 @@ export default function MonthlySchedule() {
                           <option value="">Escolher equipe</option>
                         )}
                         <option value="GREEN">
-                          {item.slot.printColor} · A
+                          {monthlyTeamName(item.slot.printColor, "A")}
                         </option>
-                        <option value="BLUE">{item.slot.printColor} · B</option>
+                        <option value="BLUE">
+                          {monthlyTeamName(item.slot.printColor, "B")}
+                        </option>
                       </select>
                     </td>
                     <td>

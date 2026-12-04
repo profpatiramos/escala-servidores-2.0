@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { trpc } from "@/lib/trpc";
 import { formatDate, errorMessage } from "@/lib/format";
 import { Button } from "@/components/ui/button";
-import { monthlyPrintColors } from "@shared/monthlyTeams";
+import { monthlyPrintColors, monthlyTeamName } from "@shared/monthlyTeams";
 
 export default function MonthlySchedulePrint({
   year,
@@ -62,7 +62,7 @@ export default function MonthlySchedulePrint({
                 <td style={{ width: "20%" }}>
                   <strong style={{ color }}>
                     {event.color
-                      ? `${event.color} · Equipe ${event.group ?? "a definir"}`
+                      ? monthlyTeamName(event.color, event.group)
                       : "Sem equipe definida"}
                   </strong>
                   <br />
@@ -103,9 +103,9 @@ export default function MonthlySchedulePrint({
       <h3 className="font-medium">Imprimir escala com cores</h3>
       <p className="text-sm text-muted-foreground">
         Usa as celebrações e alocações já salvas, com os integrantes da equipe
-        que estão em férias identificados ao lado do nome. As cores dos horários aparecem em faixas, títulos e fundos.
-        Na janela de impressão, habilite gráficos de segundo plano para
-        preservar os fundos coloridos.
+        que estão em férias identificados ao lado do nome. As cores dos horários
+        aparecem em faixas, títulos e fundos. Na janela de impressão, habilite
+        gráficos de segundo plano para preservar os fundos coloridos.
       </p>
       <Button
         variant="outline"
