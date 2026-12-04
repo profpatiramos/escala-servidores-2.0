@@ -64,6 +64,18 @@ export default function Celebrations() {
     time: string;
   } | null>(null);
   const [publishIssues, setPublishIssues] = useState<string[]>([]);
+  const [unpublishTarget, setUnpublishTarget] =
+    useState<typeof publishTarget>(null);
+  const unpublish = trpc.schedules.setStatus.useMutation({
+    onSuccess: () => {
+      void utils.invalidate();
+      setUnpublishTarget(null);
+      toast.success(
+        "Escala despublicada e disponível para edição. Os participantes foram avisados."
+      );
+    },
+    onError: error => toast.error(errorMessage(error)),
+  });
   const publish = trpc.schedules.setStatus.useMutation({
     onSuccess: result => {
       if (!result.published) {
@@ -299,11 +311,73 @@ export default function Celebrations() {
                     Publicar
                   </Button>
                 )}
+              {celebration.status === "SCHEDULED" &&
+                celebration.scheduleStatus === "PUBLISHED" && (
+                  <Button
+                    variant="outline"
+                    disabled={unpublish.isPending}
+                    onClick={() =>
+                      setUnpublishTarget({
+                        id: celebration.id,
+                        title: celebration.title,
+                        date: celebration.date,
+                        time: celebration.startTime,
+                      })
+                    }
+                  >
+                    Despublicar
+                  </Button>
+                )}
             </div>
           ))}
         </div>
       )}
 
+      <Dialog
+        open={unpublishTarget !== null}
+        onOpenChange={open => {
+          if (!open && !unpublish.isPending) setUnpublishTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Despublicar esta escala?</DialogTitle>
+            <DialogDescription>
+              {unpublishTarget?.title} ·{" "}
+              {unpublishTarget && formatDateLong(unpublishTarget.date)} às{" "}
+              {unpublishTarget && formatTime(unpublishTarget.time)}. A escala
+              voltará a rascunho e ficará fora da lista de escalas publicadas
+              dos servidores e responsáveis até ser publicada novamente. A
+              equipe atual, confirmações, presenças e pontos registrados serão
+              preservados. Os participantes receberão um aviso de que a escala
+              está em edição.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={unpublish.isPending}
+              onClick={() => setUnpublishTarget(null)}
+            >
+              Voltar
+            </Button>
+            <Button
+              disabled={unpublish.isPending || !unpublishTarget}
+              onClick={() =>
+                unpublishTarget &&
+                unpublish.mutate({
+                  celebrationId: unpublishTarget.id,
+                  status: "DRAFT",
+                })
+              }
+            >
+              {unpublish.isPending
+                ? "Despublicando…"
+                : "Confirmar despublicação"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={publishTarget !== null}
         onOpenChange={open => {
