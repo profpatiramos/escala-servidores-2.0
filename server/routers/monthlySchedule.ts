@@ -27,6 +27,7 @@ import { getDbOrThrow } from "../db";
 import { badRequest, coordinatorProcedure, router } from "../trpc";
 import { schedulesRouter } from "./schedules";
 import { recordAudit } from "../services/audit";
+import { notifyScheduleParticipants } from "../services/notifications";
 
 import { ensureUnassignedRole } from "../services/unassignedRole";
 
@@ -164,6 +165,7 @@ export const monthlyScheduleRouter = router({
         year: z.number().int().min(2020).max(2100),
         month: z.number().int().min(1).max(12),
         ids: z.array(z.number().int().positive()).min(1).max(31).optional(),
+        confirmPublished: z.boolean().default(false),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -215,6 +217,13 @@ export const monthlyScheduleRouter = router({
             throw badRequest(
               "A seleção mudou ou inclui uma escala protegida. Confira a lista novamente."
             );
+          if (
+            selected.some(row => row.scheduleStatus === "PUBLISHED") &&
+            !input.confirmPublished
+          )
+            throw badRequest(
+              "Confirme a retirada das escalas publicadas antes de continuar."
+            );
           for (const row of selected) {
             await tx
               .update(schedules)
@@ -246,13 +255,16 @@ export const monthlyScheduleRouter = router({
               );
           }
         }
-        return candidates.map(({ id, date, time, title, blockedReason }) => ({
-          id,
-          date,
-          time,
-          title,
-          blockedReason,
-        }));
+        return candidates.map(
+          ({ id, date, time, title, blockedReason, scheduleStatus }) => ({
+            id,
+            date,
+            time,
+            title,
+            blockedReason,
+            published: scheduleStatus === "PUBLISHED",
+          })
+        );
       });
       if (input.ids)
         for (const id of input.ids)
@@ -265,6 +277,17 @@ export const monthlyScheduleRouter = router({
               year: input.year,
               month: input.month,
             },
+          });
+      if (input.ids)
+        for (const row of rows.filter(
+          row => input.ids!.includes(row.id) && row.published
+        ))
+          await notifyScheduleParticipants({
+            parishId: ctx.parishId,
+            celebrationId: row.id,
+            type: "SCHEDULE_CHANGED",
+            title: "Escala retirada para reorganização",
+            body: `A coordenação retirou a escala de ${row.date.split("-").reverse().join("/")} às ${row.time.slice(0, 5)}. Aguarde a nova publicação.`,
           });
       return rows;
     }),

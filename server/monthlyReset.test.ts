@@ -1,8 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { monthlyBounds, monthlyResetBlock } from "../shared/monthlyReset";
-const mocks = vi.hoisted(() => ({ db: vi.fn(), audit: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  db: vi.fn(),
+  audit: vi.fn(),
+  notify: vi.fn(),
+}));
 vi.mock("./db", () => ({ getDbOrThrow: mocks.db }));
 vi.mock("./services/audit", () => ({ recordAudit: mocks.audit }));
+vi.mock("./services/notifications", () => ({
+  notifyScheduleParticipants: mocks.notify,
+}));
 import { monthlyScheduleRouter } from "./routers/monthlySchedule";
 const row = {
   id: 11,
@@ -50,19 +57,52 @@ describe("refazer geração mensal", () => {
     });
     expect(monthlyBounds(2028, 2).to).toBe("2028-02-29");
   });
-  it("protege publicação anterior, participação e celebrações manuais", () => {
+  it("permite publicação sem atividade e protege participação e celebrações manuais", () => {
     expect(monthlyResetBlock(row)).toBeNull();
     expect(
       monthlyResetBlock({ ...row, scheduleStatus: "PROPOSED" })
     ).toBeNull();
+    expect(monthlyResetBlock({ ...row, publishedAt: new Date() })).toBeNull();
+    expect(
+      monthlyResetBlock({ ...row, scheduleStatus: "PUBLISHED" })
+    ).toBeNull();
     for (const change of [
-      { publishedAt: new Date() },
-      { scheduleStatus: "PUBLISHED" },
       { hasActivity: true },
       { notes: "Manual" },
       { celebrationStatus: "COMPLETED" },
     ])
       expect(monthlyResetBlock({ ...row, ...change })).not.toBeNull();
+  });
+  it("exige confirmação específica para retirar publicadas e avisa participantes", async () => {
+    rows[0].scheduleStatus = "PUBLISHED";
+    await expect(
+      caller().resetDrafts({ year: 2026, month: 12, ids: [11] })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(update).not.toHaveBeenCalled();
+    await caller().resetDrafts({
+      year: 2026,
+      month: 12,
+      ids: [11],
+      confirmPublished: true,
+    });
+    expect(update).toHaveBeenCalledTimes(3);
+    expect(mocks.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ celebrationId: 11, type: "SCHEDULE_CHANGED" })
+    );
+  });
+  it("mantém publicadas com participação protegidas mesmo com confirmação", async () => {
+    rows[0].scheduleStatus = "PUBLISHED";
+    rows[0].hasActivity = true;
+    await expect(
+      caller().resetDrafts({
+        year: 2026,
+        month: 12,
+        ids: [11],
+        confirmPublished: true,
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(update).not.toHaveBeenCalled();
+    expect(mocks.notify).not.toHaveBeenCalled();
   });
   it("prévia não altera dados", async () => {
     const result = await caller().resetDrafts({ year: 2026, month: 12 });

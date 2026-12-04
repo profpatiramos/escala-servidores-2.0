@@ -104,6 +104,7 @@ export default function MonthlySchedule() {
       time: string;
       title: string;
       blockedReason: string | null;
+      published: boolean;
     }[];
   } | null>(null);
   const [resetIds, setResetIds] = useState<number[]>([]);
@@ -123,7 +124,7 @@ export default function MonthlySchedule() {
           month: `${input.year}-${String(input.month).padStart(2, "0")}`,
           rows,
         });
-        setResetIds(rows.filter(row => !row.blockedReason).map(row => row.id));
+        setResetIds([]);
       }
     },
     onError: error => {
@@ -485,10 +486,11 @@ export default function MonthlySchedule() {
           <div className="space-y-3 rounded-lg border p-4">
             <h3 className="font-medium">Refazer celebrações geradas</h3>
             <p className="text-sm text-muted-foreground">
-              Confira e retire os rascunhos ou propostas do mês selecionado.
-              Depois salve as equipes alteradas e gere novamente. Os registros
-              retirados ficam cancelados no histórico; escalas publicadas ou com
-              participação registrada são protegidas.
+              Marque apenas as celebrações que deseja refazer. Publicadas sem
+              respostas ou registros de participação também podem ser retiradas,
+              com confirmação e aviso aos participantes. Os registros retirados
+              ficam cancelados no histórico. Depois salve as equipes alteradas e
+              gere novamente.
             </p>
             <Button
               variant="outline"
@@ -524,6 +526,11 @@ export default function MonthlySchedule() {
                     <span>
                       {formatDate(row.date)} · {row.time.slice(0, 5)} —{" "}
                       {row.title}
+                      {row.published && !row.blockedReason && (
+                        <span className="block text-amber-800 dark:text-amber-200">
+                          Publicada — participantes serão avisados da retirada.
+                        </span>
+                      )}
                       {row.blockedReason && (
                         <span className="block text-muted-foreground">
                           {row.blockedReason}
@@ -537,15 +544,19 @@ export default function MonthlySchedule() {
                     variant="destructive"
                     disabled={working}
                     onClick={() => {
+                      const publishedCount = resetReview.rows.filter(
+                        row => resetIds.includes(row.id) && row.published
+                      ).length;
                       if (
                         window.confirm(
-                          `Retirar ${resetIds.length} celebrações de ${month}? As alocações desses rascunhos serão canceladas. Depois será necessário gerar novamente.`
+                          `Retirar ${resetIds.length} celebrações de ${month}?${publishedCount ? ` Inclui ${publishedCount} escala(s) publicada(s): elas sairão da visão dos servidores e os participantes serão avisados.` : ""} As alocações serão canceladas e o histórico será preservado. Depois será necessário gerar e publicar novamente.`
                         )
                       )
                         resetDrafts.mutate({
                           year,
                           month: monthNumber,
                           ids: resetIds,
+                          confirmPublished: publishedCount > 0,
                         });
                     }}
                   >

@@ -15,11 +15,8 @@ export function monthlyResetBlock(row: {
     return "Celebração criada fora da geração mensal";
   if (row.celebrationStatus !== "SCHEDULED")
     return "Celebração encerrada ou cancelada";
-  if (
-    row.publishedAt ||
-    !["DRAFT", "PROPOSED"].includes(row.scheduleStatus ?? "")
-  )
-    return "Escala publicada ou fora de rascunho/proposta";
+  if (!["DRAFT", "PROPOSED", "PUBLISHED"].includes(row.scheduleStatus ?? ""))
+    return "Escala fora de rascunho, proposta ou publicação ativa";
   if (row.hasActivity)
     return "Já possui respostas ou registros de participação";
   return null;
