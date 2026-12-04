@@ -56,6 +56,7 @@ export default function Celebrations() {
   const [from, setFrom] = useState(() => isoDate(0));
   const [to, setTo] = useState(() => isoDate(60));
   const [createOpen, setCreateOpen] = useState(false);
+  const [showCancelled, setShowCancelled] = useState(false);
   const [copy, setCopy] = useState<{
     id: number;
     title: string;
@@ -94,7 +95,9 @@ export default function Celebrations() {
     onError: error => toast.error(errorMessage(error)),
   });
 
-  const items = list.data ?? [];
+  const items = (list.data ?? []).filter(
+    item => showCancelled || item.status !== "CANCELLED"
+  );
 
   return (
     <div className="space-y-6">
@@ -137,6 +140,14 @@ export default function Celebrations() {
               className="w-auto"
             />
           </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={showCancelled}
+              onChange={event => setShowCancelled(event.target.checked)}
+            />
+            Mostrar canceladas
+          </label>
           <p className="ml-auto text-sm text-muted-foreground">
             {items.length} {items.length === 1 ? "celebração" : "celebrações"}{" "}
             no período

@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { trpc } from "@/lib/trpc";
 import { errorMessage, formatDate } from "@/lib/format";
+import { monthlyBounds } from "@shared/monthlyReset";
+import MonthlySchedulePrint from "@/components/MonthlySchedulePrint";
 import {
   emptyMonthlyConfig,
   monthlyConfigSchema,
@@ -48,14 +50,76 @@ export default function MonthlySchedule() {
     monthNumber >= 1 &&
     monthNumber <= 12;
   const plan = validMonth ? monthlyPlan(year, monthNumber, config.fifth) : [];
-  const [colorReview, setColorReview] = useState<{ month: string; rows: { id: number; date: string; time: string; before: string; after: string }[] } | null>(null);
+  const bounds = validMonth ? monthlyBounds(year, monthNumber) : null;
+  const vacations = trpc.availability.vacations.list.useQuery({});
+  const away = (vacations.data ?? []).filter(
+    v => bounds && v.startDate <= bounds.to && v.endDate >= bounds.from
+  );
+  const [vacationServer, setVacationServer] = useState("");
+  const createVacation = trpc.availability.vacations.create.useMutation({
+    onSuccess: () => {
+      void utils.availability.vacations.invalidate();
+      void utils.monthlySchedule.printMonth.invalidate();
+      setVacationServer("");
+      toast.success("Servidor marcado em férias neste mês.");
+    },
+    onError: error => toast.error(errorMessage(error)),
+  });
+  const [resetReview, setResetReview] = useState<{
+    month: string;
+    rows: {
+      id: number;
+      date: string;
+      time: string;
+      title: string;
+      blockedReason: string | null;
+    }[];
+  } | null>(null);
+  const [resetIds, setResetIds] = useState<number[]>([]);
+  const resetDrafts = trpc.monthlySchedule.resetDrafts.useMutation({
+    onSuccess: (rows, input) => {
+      if (input.ids) {
+        setResetReview(null);
+        setResetIds([]);
+        setResult([]);
+        void utils.schedules.invalidate();
+        void utils.monthlySchedule.printMonth.invalidate();
+        toast.success(
+          `${input.ids.length} celebrações retiradas. Salve as equipes e gere o mês novamente.`
+        );
+      } else {
+        setResetReview({
+          month: `${input.year}-${String(input.month).padStart(2, "0")}`,
+          rows,
+        });
+        setResetIds(rows.filter(row => !row.blockedReason).map(row => row.id));
+      }
+    },
+    onError: error => {
+      setResetReview(null);
+      toast.error(errorMessage(error));
+    },
+  });
+  const [colorReview, setColorReview] = useState<{
+    month: string;
+    rows: {
+      id: number;
+      date: string;
+      time: string;
+      before: string;
+      after: string;
+    }[];
+  } | null>(null);
   const reviewColors = trpc.monthlySchedule.reviewColors.useMutation({
     onSuccess: async (rows, input) => {
       const reviewedMonth = `${input.year}-${String(input.month).padStart(2, "0")}`;
       if (input.ids) {
         await utils.schedules.invalidate();
+        void utils.monthlySchedule.printMonth.invalidate();
         setColorReview(null);
-        toast.success(`${rows.length} etiquetas atualizadas. As alocações foram mantidas.`);
+        toast.success(
+          `${rows.length} etiquetas atualizadas. As alocações foram mantidas.`
+        );
       } else setColorReview({ month: reviewedMonth, rows });
     },
     onError: error => toast.error(errorMessage(error)),
@@ -71,6 +135,7 @@ export default function MonthlySchedule() {
   const generate = trpc.monthlySchedule.generate.useMutation({
     onSuccess: rows => {
       setResult(rows);
+      void utils.monthlySchedule.printMonth.invalidate();
       void utils.schedules.celebrations.list.invalidate();
       toast.success(
         "Geração concluída. Revise os resultados antes de publicar."
@@ -78,7 +143,8 @@ export default function MonthlySchedule() {
     },
     onError: e => toast.error(errorMessage(e)),
   });
-  const working = busy || save.isPending || generate.isPending;
+  const working =
+    busy || save.isPending || generate.isPending || resetDrafts.isPending;
   function changeMember(
     teamIndex: number,
     memberIndex: number,
@@ -200,7 +266,11 @@ export default function MonthlySchedule() {
         const foundRoles = (roles.data ?? []).filter(
           r => normalize(r.name) === role
         );
-        if (!team || foundServers.length !== 1 || (role && foundRoles.length !== 1))
+        if (
+          !team ||
+          foundServers.length !== 1 ||
+          (role && foundRoles.length !== 1)
+        )
           throw new Error(
             `Linha ${index}: confira equipe, celebração, servidor e função. Nomes precisam corresponder a um único cadastro.`
           );
@@ -243,16 +313,46 @@ export default function MonthlySchedule() {
       <Card>
         <CardContent className="space-y-3 p-4">
           <h2 className="font-semibold">Revisar cores de celebrações salvas</h2>
-          <p className="text-sm text-muted-foreground">Compara as etiquetas do mês selecionado ({month}) com o rodízio. As alocações dos servidores não são alteradas.</p>
-          <Button variant="outline" disabled={!validMonth || reviewColors.isPending} onClick={() => reviewColors.mutate({ year, month: monthNumber })}>Conferir etiquetas</Button>
-          {colorReview?.month === month && (colorReview.rows.length ? (
-            <>
-              <ul className="space-y-1 text-sm">
-                {colorReview.rows.map(row => <li key={row.id}>{formatDate(row.date)} às {row.time}: {row.before} → {row.after}</li>)}
-              </ul>
-              <Button disabled={reviewColors.isPending} onClick={() => reviewColors.mutate({ year, month: monthNumber, ids: colorReview.rows.map(row => row.id) })}>Corrigir {colorReview.rows.length} etiquetas</Button>
-            </>
-          ) : <p className="text-sm">Nenhuma etiqueta da Escala Mensal precisa de correção neste mês.</p>)}
+          <p className="text-sm text-muted-foreground">
+            Compara as etiquetas do mês selecionado ({month}) com o rodízio. As
+            alocações dos servidores não são alteradas.
+          </p>
+          <Button
+            variant="outline"
+            disabled={!validMonth || reviewColors.isPending}
+            onClick={() => reviewColors.mutate({ year, month: monthNumber })}
+          >
+            Conferir etiquetas
+          </Button>
+          {colorReview?.month === month &&
+            (colorReview.rows.length ? (
+              <>
+                <ul className="space-y-1 text-sm">
+                  {colorReview.rows.map(row => (
+                    <li key={row.id}>
+                      {formatDate(row.date)} às {row.time}: {row.before} →{" "}
+                      {row.after}
+                    </li>
+                  ))}
+                </ul>
+                <Button
+                  disabled={reviewColors.isPending}
+                  onClick={() =>
+                    reviewColors.mutate({
+                      year,
+                      month: monthNumber,
+                      ids: colorReview.rows.map(row => row.id),
+                    })
+                  }
+                >
+                  Corrigir {colorReview.rows.length} etiquetas
+                </Button>
+              </>
+            ) : (
+              <p className="text-sm">
+                Nenhuma etiqueta da Escala Mensal precisa de correção neste mês.
+              </p>
+            ))}
         </CardContent>
       </Card>
       <header>
@@ -296,6 +396,79 @@ export default function MonthlySchedule() {
             Os nomes devem existir em Servidores e Funções. A importação
             substitui as equipes na tela; só é gravada ao salvar.
           </p>
+          <div className="space-y-3 rounded-lg border p-4">
+            <h3 className="font-medium">Refazer celebrações geradas</h3>
+            <p className="text-sm text-muted-foreground">
+              Confira e retire os rascunhos ou propostas do mês selecionado.
+              Depois salve as equipes alteradas e gere novamente. Os registros
+              retirados ficam cancelados no histórico; escalas publicadas ou com
+              participação registrada são protegidas.
+            </p>
+            <Button
+              variant="outline"
+              disabled={working || !validMonth}
+              onClick={() => resetDrafts.mutate({ year, month: monthNumber })}
+            >
+              Conferir celebrações para refazer
+            </Button>
+            {resetReview?.month === month && (
+              <div className="space-y-2">
+                {resetReview.rows.length === 0 && (
+                  <p className="text-sm">
+                    Nenhuma celebração mensal ativa encontrada.
+                  </p>
+                )}
+                {resetReview.rows.map(row => (
+                  <label
+                    key={row.id}
+                    className="flex items-start gap-2 text-sm"
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={!!row.blockedReason || working}
+                      checked={resetIds.includes(row.id)}
+                      onChange={event =>
+                        setResetIds(ids =>
+                          event.target.checked
+                            ? [...ids, row.id]
+                            : ids.filter(id => id !== row.id)
+                        )
+                      }
+                    />
+                    <span>
+                      {formatDate(row.date)} · {row.time.slice(0, 5)} —{" "}
+                      {row.title}
+                      {row.blockedReason && (
+                        <span className="block text-muted-foreground">
+                          {row.blockedReason}
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                ))}
+                {resetIds.length > 0 && (
+                  <Button
+                    variant="destructive"
+                    disabled={working}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          `Retirar ${resetIds.length} celebrações de ${month}? As alocações desses rascunhos serão canceladas. Depois será necessário gerar novamente.`
+                        )
+                      )
+                        resetDrafts.mutate({
+                          year,
+                          month: monthNumber,
+                          ids: resetIds,
+                        });
+                    }}
+                  >
+                    Retirar {resetIds.length} celebrações selecionadas
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
           <fieldset disabled={working} className="grid gap-4 lg:grid-cols-2">
             {config.teams.map((team, index) => (
               <section
@@ -325,6 +498,9 @@ export default function MonthlySchedule() {
                       {servers.data?.map(s => (
                         <option key={s.id} value={s.id}>
                           {s.name}
+                          {away.some(v => v.serverId === s.id)
+                            ? " — em férias"
+                            : ""}
                         </option>
                       ))}
                     </select>
@@ -506,6 +682,77 @@ export default function MonthlySchedule() {
           </p>
         </CardContent>
       </Card>
+      <Card>
+        <CardContent className="space-y-3 p-5">
+          <h2 className="font-semibold">Servidores em férias · {month}</h2>
+          <p className="text-sm text-muted-foreground">
+            O nome permanece nas equipes com a indicação “em férias”. Ao gerar,
+            ele não será escalado nas datas de férias. Esta marcação vale para o
+            mês selecionado; para ajustar datas ou retirar um período, use{" "}
+            <Link href="/disponibilidade" className="underline">
+              Disponibilidade → Férias
+            </Link>
+            . Escalas já salvas precisam ser revisadas.
+          </p>
+          <Label htmlFor="vacation-server">Servidor</Label>
+          <select
+            id="vacation-server"
+            className="h-10 w-full rounded-md border bg-background px-3"
+            value={vacationServer}
+            onChange={event => setVacationServer(event.target.value)}
+          >
+            <option value="">Selecione o servidor</option>
+            {(servers.data ?? [])
+              .filter(server => !away.some(v => v.serverId === server.id))
+              .map(server => (
+                <option key={server.id} value={server.id}>
+                  {server.name}
+                </option>
+              ))}
+          </select>
+          <Button
+            variant="outline"
+            disabled={
+              !bounds ||
+              !vacationServer ||
+              createVacation.isPending ||
+              vacations.isLoading
+            }
+            onClick={() =>
+              bounds &&
+              createVacation.mutate({
+                serverId: Number(vacationServer),
+                startDate: bounds.from,
+                endDate: bounds.to,
+                reason: "Férias — escala mensal",
+              })
+            }
+          >
+            Marcar em férias neste mês
+          </Button>
+          {vacations.isLoading ? (
+            <p>Carregando férias…</p>
+          ) : away.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Nenhum servidor em férias neste mês.
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {away.map(v => (
+                <li key={v.id} className="flex flex-wrap items-center gap-2">
+                  <span>{v.serverName}</span>
+                  <span className="rounded bg-amber-100 px-2 py-1 text-xs font-medium text-amber-950">
+                    em férias
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+      {validMonth && (
+        <MonthlySchedulePrint key={month} year={year} month={monthNumber} />
+      )}
       {!!result.length && (
         <Card>
           <CardContent className="space-y-3 p-5">

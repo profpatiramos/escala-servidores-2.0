@@ -149,7 +149,10 @@ export const schedulesRouter = router({
           );
 
         return rows.map(({ notes, ...row }) => {
-          const teamColor = notes?.match(/^Escala mensal\. Equipe (verde|azul)\./i)?.[1].toLowerCase() ?? null;
+          const teamColor =
+            notes
+              ?.match(/^Escala mensal\. Equipe (verde|azul)\./i)?.[1]
+              .toLowerCase() ?? null;
           const celebrationNeeds = needs.filter(
             n => n.celebrationId === row.id
           );
@@ -504,12 +507,29 @@ export const schedulesRouter = router({
 
     addUnassignedSlot: coordinatorProcedure
       .input(z.object({ celebrationId: z.number().int().positive() }))
-      .mutation(async ({ctx,input}) => {
+      .mutation(async ({ ctx, input }) => {
         const db = await getDbOrThrow();
-        const [celebration] = await db.select({id: celebrations.id}).from(celebrations).where(and(eq(celebrations.id,input.celebrationId),eq(celebrations.parishId,ctx.parishId))).limit(1);
+        const [celebration] = await db
+          .select({ id: celebrations.id })
+          .from(celebrations)
+          .where(
+            and(
+              eq(celebrations.id, input.celebrationId),
+              eq(celebrations.parishId, ctx.parishId)
+            )
+          )
+          .limit(1);
         if (!celebration) throw notFound("Celebração");
         const parishRoleId = await ensureUnassignedRole(ctx.parishId);
-        await db.insert(celebrationRoleNeeds).values({parishId:ctx.parishId,celebrationId:input.celebrationId,parishRoleId,quantity:1}).onConflictDoNothing();
+        await db
+          .insert(celebrationRoleNeeds)
+          .values({
+            parishId: ctx.parishId,
+            celebrationId: input.celebrationId,
+            parishRoleId,
+            quantity: 1,
+          })
+          .onConflictDoNothing();
         return { parishRoleId };
       }),
 
@@ -825,37 +845,76 @@ export const schedulesRouter = router({
 
       await db.transaction(async tx => {
         // Share the celebration lock with substitution approval.
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(${ctx.parishId},${input.celebrationId})`);
-        const previous = await tx.select().from(scheduleAssignments).where(and(
-          eq(scheduleAssignments.scheduleId, schedule.id),
-          eq(scheduleAssignments.parishId, ctx.parishId),
-          inArray(scheduleAssignments.status, ["PENDING", "CONFIRMED"]),
-        ));
-        const key = (row: { serverId: number; parishRoleId: number }) => `${row.serverId}:${row.parishRoleId}`;
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(${ctx.parishId},${input.celebrationId})`
+        );
+        const [editable] = await tx
+          .update(schedules)
+          .set({ updatedAt: new Date() })
+          .where(
+            and(
+              eq(schedules.id, schedule.id),
+              eq(schedules.parishId, ctx.parishId),
+              ne(schedules.status, "CANCELLED"),
+              ne(schedules.status, "ARCHIVED")
+            )
+          )
+          .returning({ id: schedules.id });
+        if (!editable)
+          throw badRequest(
+            "Esta escala foi encerrada durante a edição. Atualize a página."
+          );
+        const previous = await tx
+          .select()
+          .from(scheduleAssignments)
+          .where(
+            and(
+              eq(scheduleAssignments.scheduleId, schedule.id),
+              eq(scheduleAssignments.parishId, ctx.parishId),
+              inArray(scheduleAssignments.status, ["PENDING", "CONFIRMED"])
+            )
+          );
+        const key = (row: { serverId: number; parishRoleId: number }) =>
+          `${row.serverId}:${row.parishRoleId}`;
         const wanted = new Set(input.assignments.map(key));
         const kept = new Set<string>();
         const cancel: number[] = [];
-        previous.sort((a, b) => Number(b.status === "CONFIRMED") - Number(a.status === "CONFIRMED") || a.id - b.id);
+        previous.sort(
+          (a, b) =>
+            Number(b.status === "CONFIRMED") -
+              Number(a.status === "CONFIRMED") || a.id - b.id
+        );
         for (const row of previous) {
           const id = key(row);
           if (wanted.has(id) && !kept.has(id)) kept.add(id);
           else cancel.push(row.id);
         }
-        if (cancel.length) await tx.update(scheduleAssignments).set({ status: "CANCELLED" }).where(and(
-          eq(scheduleAssignments.parishId, ctx.parishId), inArray(scheduleAssignments.id, cancel),
-        ));
+        if (cancel.length)
+          await tx
+            .update(scheduleAssignments)
+            .set({ status: "CANCELLED" })
+            .where(
+              and(
+                eq(scheduleAssignments.parishId, ctx.parishId),
+                inArray(scheduleAssignments.id, cancel)
+              )
+            );
         const added = input.assignments.filter(row => !kept.has(key(row)));
-        if (added.length) await tx.insert(scheduleAssignments).values(added.map(assignment => ({
-          parishId: ctx.parishId,
-          scheduleId: schedule.id,
-          celebrationId: input.celebrationId,
-          serverId: assignment.serverId,
-          parishRoleId: assignment.parishRoleId,
-          status: "PENDING" as const,
-          assignmentSource: "MANUAL" as const,
-          notes: assignment.notes ?? null,
-          assignedByUserId: ctx.actor.type === "USER" ? ctx.actor.user.id : null,
-        })));
+        if (added.length)
+          await tx.insert(scheduleAssignments).values(
+            added.map(assignment => ({
+              parishId: ctx.parishId,
+              scheduleId: schedule.id,
+              celebrationId: input.celebrationId,
+              serverId: assignment.serverId,
+              parishRoleId: assignment.parishRoleId,
+              status: "PENDING" as const,
+              assignmentSource: "MANUAL" as const,
+              notes: assignment.notes ?? null,
+              assignedByUserId:
+                ctx.actor.type === "USER" ? ctx.actor.user.id : null,
+            }))
+          );
       });
 
       await recordAudit(ctx.actor, {
@@ -995,7 +1054,7 @@ export const schedulesRouter = router({
         }
 
         const now = new Date();
-        await db
+        const [published] = await db
           .update(schedules)
           .set({
             status: "PUBLISHED",
@@ -1006,7 +1065,19 @@ export const schedulesRouter = router({
             version: schedule.version + 1,
             notes: input.notes ?? schedule.notes,
           })
-          .where(eq(schedules.id, schedule.id));
+          .where(
+            and(
+              eq(schedules.id, schedule.id),
+              eq(schedules.parishId, ctx.parishId),
+              eq(schedules.status, schedule.status),
+              eq(schedules.version, schedule.version)
+            )
+          )
+          .returning({ id: schedules.id });
+        if (!published)
+          throw badRequest(
+            "A escala mudou durante a publicação. Atualize a página e tente novamente."
+          );
 
         await recordAudit(ctx.actor, {
           action: "SCHEDULE_PUBLISHED",
@@ -1038,10 +1109,21 @@ export const schedulesRouter = router({
         return { published: true, validation } as const;
       }
 
-      await db
+      const [changed] = await db
         .update(schedules)
         .set({ status: input.status, notes: input.notes ?? schedule.notes })
-        .where(eq(schedules.id, schedule.id));
+        .where(
+          and(
+            eq(schedules.id, schedule.id),
+            eq(schedules.parishId, ctx.parishId),
+            eq(schedules.status, schedule.status)
+          )
+        )
+        .returning({ id: schedules.id });
+      if (!changed)
+        throw badRequest(
+          "A escala mudou. Atualize a página e tente novamente."
+        );
 
       const auditAction =
         input.status === "CANCELLED"
