@@ -48,7 +48,7 @@ export default function MonthlySchedulePrint({
               <tr
                 key={event.id}
                 style={{
-                  borderLeft: `7px solid ${color}`,
+                  borderLeft: `7px solid ${palette?.border ?? color}`,
                   background: palette?.background ?? "#fafafa",
                 }}
               >

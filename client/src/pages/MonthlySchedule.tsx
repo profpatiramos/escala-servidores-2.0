@@ -490,7 +490,7 @@ export default function MonthlySchedule() {
                   borderColor:
                     monthlyPrintColors[
                       MONTHLY_SLOTS.find(s => s.id === team.slot)!.printColor
-                    ].ink,
+                    ].border,
                   borderLeftWidth: 6,
                 }}
               >

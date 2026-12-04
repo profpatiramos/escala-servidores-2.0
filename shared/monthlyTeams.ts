@@ -67,10 +67,10 @@ export function monthlyPrintPeople(
 
 export const monthlyPrintColors: Record<
   string,
-  { ink: string; background: string }
+  { ink: string; border: string; background: string }
 > = {
-  amarela: { ink: "#854d0e", background: "#fef9c3" },
-  verde: { ink: "#166534", background: "#dcfce7" },
-  laranja: { ink: "#9a3412", background: "#ffedd5" },
-  azul: { ink: "#1e40af", background: "#dbeafe" },
+  amarela: { ink: "#854d0e", border: "#facc15", background: "#fef9c3" },
+  verde: { ink: "#166534", border: "#22c55e", background: "#dcfce7" },
+  laranja: { ink: "#9a3412", border: "#f97316", background: "#ffedd5" },
+  azul: { ink: "#1e40af", border: "#3b82f6", background: "#dbeafe" },
 };
