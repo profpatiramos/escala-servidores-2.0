@@ -31,6 +31,8 @@ import { notifyScheduleParticipants } from "../services/notifications";
 
 import { ensureUnassignedRole } from "../services/unassignedRole";
 import { celebrationActivitySql } from "../services/celebrationActivity";
+import { participationObservationFields } from "../services/participationObservation";
+import { participationObservation } from "../../shared/participationObservation";
 
 export const monthlyScheduleRouter = router({
   printMonth: coordinatorProcedure
@@ -84,6 +86,9 @@ export const monthlyScheduleRouter = router({
               serverId: altarServers.id,
               name: altarServers.name,
               role: parishRoles.name,
+              status: scheduleAssignments.status,
+              replacesAssignmentId: scheduleAssignments.replacesAssignmentId,
+              ...participationObservationFields(ctx.parishId),
             })
             .from(scheduleAssignments)
             .innerJoin(
@@ -107,7 +112,12 @@ export const monthlyScheduleRouter = router({
                   scheduleAssignments.celebrationId,
                   events.map(e => e.id)
                 ),
-                inArray(scheduleAssignments.status, ["PENDING", "CONFIRMED"])
+                inArray(scheduleAssignments.status, [
+                  "PENDING",
+                  "CONFIRMED",
+                  "DECLINED",
+                  "REPLACED",
+                ])
               )
             )
         : [];
@@ -150,7 +160,12 @@ export const monthlyScheduleRouter = router({
               group: team?.group ?? null,
               rolesEnabled: configuredTeam?.rolesEnabled ?? true,
               people: monthlyPrintPeople(
-                people.filter(p => p.celebrationId === event.id),
+                people
+                  .filter(p => p.celebrationId === event.id)
+                  .map(person => ({
+                    ...person,
+                    observation: participationObservation(person),
+                  })),
                 members,
                 away,
                 event.date

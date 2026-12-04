@@ -16,6 +16,8 @@ import {
 } from "@shared/domain";
 import { and, asc, desc, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
 import { z } from "zod";
+import { participationObservationFields } from "../services/participationObservation";
+import { participationObservation } from "../../shared/participationObservation";
 import { calendarDateSchema } from "@shared/validation";
 import { savedMonthlyTeam } from "@shared/monthlyTeams";
 
@@ -867,6 +869,7 @@ export const schedulesRouter = router({
           notes: scheduleAssignments.notes,
           assignedAt: scheduleAssignments.assignedAt,
           replacesAssignmentId: scheduleAssignments.replacesAssignmentId,
+          ...participationObservationFields(ctx.parishId),
         })
         .from(scheduleAssignments)
         .innerJoin(
@@ -885,7 +888,15 @@ export const schedulesRouter = router({
         )
         .orderBy(asc(parishRoles.displayOrder), asc(altarServers.name));
 
-      return { celebration, schedule: schedule ?? null, needs, assignments };
+      return {
+        celebration,
+        schedule: schedule ?? null,
+        needs,
+        assignments: assignments.map(assignment => ({
+          ...assignment,
+          observation: participationObservation(assignment),
+        })),
+      };
     }),
 
   /** Lista servidores elegíveis para uma função, ordenados por afinidade e carga. */

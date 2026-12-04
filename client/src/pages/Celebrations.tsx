@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import CelebrationTeamBadge from "@/components/CelebrationTeamBadge";
+import MonthlySchedulePrint from "@/components/MonthlySchedulePrint";
 import { ScheduleStatusBadge } from "@/pages/Dashboard";
 import { errorMessage, formatDateLong, formatTime } from "@/lib/format";
 import { trpc } from "@/lib/trpc";
@@ -57,6 +58,14 @@ export default function Celebrations() {
   const [to, setTo] = useState(() => isoDate(60));
   const [createOpen, setCreateOpen] = useState(false);
   const [showCancelled, setShowCancelled] = useState(false);
+  const [printMonth, setPrintMonth] = useState(() => isoDate(0).slice(0, 7));
+  const [printYear, printMonthNumber] = printMonth.split("-").map(Number);
+  const validPrintMonth =
+    /^\d{4}-\d{2}$/.test(printMonth) &&
+    printYear >= 2020 &&
+    printYear <= 2100 &&
+    printMonthNumber >= 1 &&
+    printMonthNumber <= 12;
   const [publishTarget, setPublishTarget] = useState<{
     id: number;
     title: string;
@@ -205,6 +214,33 @@ export default function Celebrations() {
             {items.length} {items.length === 1 ? "celebração" : "celebrações"}{" "}
             no período
           </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="space-y-3 p-5">
+          <Label htmlFor="celebrations-print-month">Mês da impressão</Label>
+          <Input
+            id="celebrations-print-month"
+            type="month"
+            min="2020-01"
+            max="2100-12"
+            className="w-auto"
+            value={printMonth}
+            onChange={event => setPrintMonth(event.target.value)}
+          />
+          <p className="text-xs text-muted-foreground">
+            A impressão inclui as celebrações salvas do mês escolhido,
+            independentemente do filtro de datas da lista. É o mesmo modelo da
+            Escala Mensal.
+          </p>
+          {validPrintMonth && (
+            <MonthlySchedulePrint
+              key={printMonth}
+              year={printYear}
+              month={printMonthNumber}
+            />
+          )}
         </CardContent>
       </Card>
 

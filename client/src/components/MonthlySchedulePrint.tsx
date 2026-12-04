@@ -54,7 +54,11 @@ export default function MonthlySchedulePrint({
                 {event.rolesEnabled && (
                   <td>{person.role === "Não definida" ? "—" : person.role}</td>
                 )}
-                <td>{person.onVacation ? <strong>Em férias</strong> : "—"}</td>
+                <td>
+                  {[person.onVacation ? "Em férias" : null, person.observation]
+                    .filter(Boolean)
+                    .join(" · ") || "—"}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -135,9 +139,10 @@ export default function MonthlySchedulePrint({
       <h3 className="font-medium">Imprimir escala por fim de semana</h3>
       <p className="text-sm text-muted-foreground">
         Uma página A4 por fim de semana, com quatro quadros: sábado 19h e
-        domingo 8h, 10h e 19h. A coluna Observações indica “Em férias”; Função
-        aparece quando habilitada na equipe. Na janela de impressão, habilite
-        gráficos de segundo plano para manter os fundos coloridos.
+        domingo 8h, 10h e 19h. A coluna Observações indica férias, ausências e
+        substituições; Função aparece quando habilitada na equipe. Na janela de
+        impressão, habilite gráficos de segundo plano para manter os fundos
+        coloridos.
       </p>
       <Button
         variant="outline"

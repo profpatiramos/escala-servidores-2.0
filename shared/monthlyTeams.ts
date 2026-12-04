@@ -29,7 +29,12 @@ export function savedMonthlyTeam(
   return { slot: slot.id, color: slot.printColor, key, group: teamLetter(key) };
 }
 
-type Person = { serverId: number; name: string; role: string };
+type Person = {
+  serverId: number;
+  name: string;
+  role: string;
+  observation?: string;
+};
 type Vacation = {
   serverId: number;
   name: string;

@@ -437,6 +437,46 @@ export default function CelebrationDetail() {
         )}
       </div>
 
+      {(detail.data.assignments ?? []).some(
+        assignment => assignment.observation
+      ) && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">
+              Observações de participação
+            </CardTitle>
+            <CardDescription>
+              Ausências e substituições desta celebração. Pedir substituição não
+              registra falta nem altera pontos automaticamente.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b">
+                  <th className="p-2">Servidor</th>
+                  <th className="p-2">Função</th>
+                  <th className="p-2">Observações</th>
+                </tr>
+              </thead>
+              <tbody>
+                {detail.data.assignments
+                  .filter(assignment => assignment.observation)
+                  .map(assignment => (
+                    <tr key={assignment.id} className="border-b">
+                      <td className="p-2 font-medium">
+                        {assignment.serverName}
+                      </td>
+                      <td className="p-2">{assignment.roleName}</td>
+                      <td className="p-2">{assignment.observation}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      )}
+
       <Dialog open={unpublishOpen} onOpenChange={setUnpublishOpen}>
         <DialogContent>
           <DialogHeader>

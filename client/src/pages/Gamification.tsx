@@ -14,7 +14,11 @@ import { Label } from "@/components/ui/label";
 import { MANUAL_ACHIEVEMENTS } from "@shared/achievementRules";
 import { DEFAULT_ACHIEVEMENTS } from "@shared/domain";
 import { errorMessage } from "@/lib/format";
-import { Award, Info, Medal, Trophy } from "lucide-react";
+import { Award, Info, Medal, Sparkles } from "lucide-react";
+import {
+  RecognitionJourney,
+  RecognitionPodium,
+} from "@/components/RecognitionJourney";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -119,15 +123,189 @@ export default function Gamification() {
 
   return (
     <div className="space-y-6">
-      <header>
+      <header className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-violet-700 via-indigo-700 to-blue-600 p-6 text-white shadow-sm sm:p-8">
+        <div className="mb-3 inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">
+          <Sparkles className="h-4 w-4" aria-hidden="true" /> Um gesto de cada
+          vez
+        </div>
         <h1 className="text-2xl font-semibold tracking-tight">
           Reconhecimento
         </h1>
-        <p className="text-sm text-muted-foreground">
-          Pontos e conquistas por participação no serviço do altar.
+        <p className="mt-2 max-w-xl text-sm text-indigo-100">
+          Servir, crescer e celebrar juntos. Acompanhe seus pontos e descubra as
+          conquistas da sua caminhada.
         </p>
       </header>
 
+      <Tabs defaultValue="balance">
+        <TabsList className="h-auto w-full justify-start gap-1 rounded-2xl bg-violet-100/70 p-1.5 dark:bg-violet-950/50">
+          <TabsTrigger className="rounded-xl px-4 py-2.5" value="balance">
+            Minha caminhada
+          </TabsTrigger>
+          <TabsTrigger className="rounded-xl px-4 py-2.5" value="ranking">
+            Pódio e ranking
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="balance" className="space-y-4 pt-4">
+          {options.length > 1 && (
+            <Card>
+              <CardContent className="p-5">
+                <Select
+                  value={
+                    effectiveServerId ? String(effectiveServerId) : undefined
+                  }
+                  onValueChange={value => setSelectedServerId(Number(value))}
+                >
+                  <SelectTrigger className="max-w-xs">
+                    <SelectValue placeholder="Selecione o servidor" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {options.map(option => (
+                      <SelectItem key={option.id} value={String(option.id)}>
+                        {option.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </CardContent>
+            </Card>
+          )}
+
+          {balance.isError ? (
+            <Alert variant="destructive">
+              <AlertDescription>
+                Não foi possível carregar os pontos.{" "}
+                <Button
+                  variant="outline"
+                  onClick={() => void balance.refetch()}
+                >
+                  Tentar novamente
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : balance.isLoading ? (
+            <Skeleton className="h-40 w-full" />
+          ) : !balance.data ? (
+            <Card>
+              <CardContent className="py-12 text-center text-sm text-muted-foreground">
+                Selecione um servidor para ver o saldo de pontos.
+              </CardContent>
+            </Card>
+          ) : !balance.data.enabled ? (
+            <Alert>
+              <Info className="h-4 w-4" />
+              <AlertDescription>
+                A gamificação está desativada nesta paróquia. A coordenação pode
+                ativá-la nas configurações.
+              </AlertDescription>
+            </Alert>
+          ) : (
+            <>
+              <RecognitionJourney
+                points={balance.data.balance ?? 0}
+                name={
+                  options.find(option => option.id === effectiveServerId)?.name
+                }
+                achievements={balance.data.achievements ?? []}
+              />
+
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base">
+                    Histórico de pontos
+                  </CardTitle>
+                  <CardDescription>
+                    O saldo é sempre a soma das transações — nada é editado
+                    diretamente.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="p-0">
+                  {(balance.data.history ?? []).length === 0 ? (
+                    <p className="px-6 pb-6 text-sm text-muted-foreground">
+                      Nenhuma pontuação registrada ainda.
+                    </p>
+                  ) : (
+                    <div className="divide-y">
+                      {(balance.data.history ?? []).map(tx => (
+                        <div
+                          key={tx.id}
+                          className="flex items-center justify-between gap-3 px-6 py-3.5"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium">
+                              {tx.reason ??
+                                POINT_EVENT_LABELS[tx.eventType] ??
+                                tx.eventType}
+                              {tx.isReversal ? " (estorno)" : ""}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {formatDateTime(tx.createdAt)}
+                            </p>
+                          </div>
+                          <span
+                            className={
+                              (tx.pointsDelta ?? 0) >= 0
+                                ? "shrink-0 text-sm font-semibold tabular-nums text-emerald-600"
+                                : "shrink-0 text-sm font-semibold tabular-nums text-destructive"
+                            }
+                          >
+                            {(tx.pointsDelta ?? 0) >= 0 ? "+" : ""}
+                            {tx.pointsDelta}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </>
+          )}
+        </TabsContent>
+
+        <TabsContent value="ranking" className="space-y-4 pt-4">
+          {ranking.isError ? (
+            <Alert variant="destructive">
+              <AlertDescription>
+                Não foi possível carregar o ranking.{" "}
+                <Button
+                  variant="outline"
+                  onClick={() => void ranking.refetch()}
+                >
+                  Tentar novamente
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : ranking.isLoading ? (
+            <Skeleton className="h-40 w-full" />
+          ) : !ranking.data?.enabled ? (
+            <Alert>
+              <Info className="h-4 w-4" />
+              <AlertDescription>
+                O ranking está desativado nesta paróquia. Essa é a configuração
+                padrão: a comparação pública entre servidores só existe se a
+                coordenação decidir habilitá-la.
+              </AlertDescription>
+            </Alert>
+          ) : (ranking.data.entries ?? []).length === 0 ? (
+            <Card>
+              <CardContent className="flex flex-col items-center gap-2 py-12 text-center">
+                <Medal className="h-8 w-8 text-muted-foreground" />
+                <p className="font-medium">Ranking sem participantes</p>
+                <p className="max-w-sm text-sm text-muted-foreground">
+                  Servidores menores de idade só entram no ranking se a paróquia
+                  habilitar essa opção explicitamente.
+                </p>
+              </CardContent>
+            </Card>
+          ) : (
+            <RecognitionPodium
+              entries={ranking.data.entries ?? []}
+              selectedServerId={effectiveServerId}
+            />
+          )}
+        </TabsContent>
+      </Tabs>
       <Card>
         <CardHeader>
           <CardTitle>Conquistas da pastoral</CardTitle>
@@ -165,9 +343,16 @@ export default function Gamification() {
                   </Button>
                 </div>
               )}
-              <ul className="divide-y">
-                {(catalog.data ?? []).map(a => (
-                  <li key={a.id} className="space-y-1 py-3">
+              <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {(catalog.data ?? []).map((a, index) => (
+                  <li
+                    key={a.id}
+                    className={`space-y-2 rounded-2xl border p-4 ${["border-violet-200 bg-violet-50/60 dark:border-violet-800 dark:bg-violet-950/30", "border-emerald-200 bg-emerald-50/60 dark:border-emerald-800 dark:bg-emerald-950/30", "border-amber-200 bg-amber-50/60 dark:border-amber-800 dark:bg-amber-950/30"][index % 3]}`}
+                  >
+                    <Award
+                      className="h-8 w-8 text-violet-600 dark:text-violet-300"
+                      aria-hidden="true"
+                    />
                     <p className="font-medium">
                       {a.name}{" "}
                       <Badge variant="outline">
@@ -312,191 +497,6 @@ export default function Gamification() {
         </Card>
       )}
 
-      <Tabs defaultValue="balance">
-        <TabsList>
-          <TabsTrigger value="balance">Meus pontos</TabsTrigger>
-          <TabsTrigger value="ranking">Ranking</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="balance" className="space-y-4 pt-4">
-          {options.length > 1 && (
-            <Card>
-              <CardContent className="p-5">
-                <Select
-                  value={
-                    effectiveServerId ? String(effectiveServerId) : undefined
-                  }
-                  onValueChange={value => setSelectedServerId(Number(value))}
-                >
-                  <SelectTrigger className="max-w-xs">
-                    <SelectValue placeholder="Selecione o servidor" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {options.map(option => (
-                      <SelectItem key={option.id} value={String(option.id)}>
-                        {option.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </CardContent>
-            </Card>
-          )}
-
-          {balance.isLoading ? (
-            <Skeleton className="h-40 w-full" />
-          ) : !balance.data ? (
-            <Card>
-              <CardContent className="py-12 text-center text-sm text-muted-foreground">
-                Selecione um servidor para ver o saldo de pontos.
-              </CardContent>
-            </Card>
-          ) : !balance.data.enabled ? (
-            <Alert>
-              <Info className="h-4 w-4" />
-              <AlertDescription>
-                A gamificação está desativada nesta paróquia. A coordenação pode
-                ativá-la nas configurações.
-              </AlertDescription>
-            </Alert>
-          ) : (
-            <>
-              <Card>
-                <CardContent className="flex items-center gap-5 p-6">
-                  <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                    <Trophy className="h-8 w-8" />
-                  </span>
-                  <div>
-                    <p className="text-3xl font-semibold tabular-nums">
-                      {balance.data.balance ?? 0}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      pontos acumulados
-                    </p>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-base">
-                    Histórico de pontos
-                  </CardTitle>
-                  <CardDescription>
-                    O saldo é sempre a soma das transações — nada é editado
-                    diretamente.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="p-0">
-                  {(balance.data.history ?? []).length === 0 ? (
-                    <p className="px-6 pb-6 text-sm text-muted-foreground">
-                      Nenhuma pontuação registrada ainda.
-                    </p>
-                  ) : (
-                    <div className="divide-y">
-                      {(balance.data.history ?? []).map(tx => (
-                        <div
-                          key={tx.id}
-                          className="flex items-center justify-between gap-3 px-6 py-3.5"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-sm font-medium">
-                              {tx.reason ??
-                                POINT_EVENT_LABELS[tx.eventType] ??
-                                tx.eventType}
-                              {tx.isReversal ? " (estorno)" : ""}
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              {formatDateTime(tx.createdAt)}
-                            </p>
-                          </div>
-                          <span
-                            className={
-                              (tx.pointsDelta ?? 0) >= 0
-                                ? "shrink-0 text-sm font-semibold tabular-nums text-emerald-600"
-                                : "shrink-0 text-sm font-semibold tabular-nums text-destructive"
-                            }
-                          >
-                            {(tx.pointsDelta ?? 0) >= 0 ? "+" : ""}
-                            {tx.pointsDelta}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-
-              {(balance.data.achievements ?? []).length > 0 && (
-                <Card>
-                  <CardHeader className="pb-3">
-                    <CardTitle className="text-base">Conquistas</CardTitle>
-                  </CardHeader>
-                  <CardContent className="flex flex-wrap gap-2">
-                    {(balance.data.achievements ?? []).map(achievement => (
-                      <Badge
-                        key={achievement.id}
-                        variant="secondary"
-                        className="gap-1.5 py-1.5"
-                      >
-                        <Award className="h-3.5 w-3.5" />
-                        {achievement.name}
-                      </Badge>
-                    ))}
-                  </CardContent>
-                </Card>
-              )}
-            </>
-          )}
-        </TabsContent>
-
-        <TabsContent value="ranking" className="space-y-4 pt-4">
-          {ranking.isLoading ? (
-            <Skeleton className="h-40 w-full" />
-          ) : !ranking.data?.enabled ? (
-            <Alert>
-              <Info className="h-4 w-4" />
-              <AlertDescription>
-                O ranking está desativado nesta paróquia. Essa é a configuração
-                padrão: a comparação pública entre servidores só existe se a
-                coordenação decidir habilitá-la.
-              </AlertDescription>
-            </Alert>
-          ) : (ranking.data.entries ?? []).length === 0 ? (
-            <Card>
-              <CardContent className="flex flex-col items-center gap-2 py-12 text-center">
-                <Medal className="h-8 w-8 text-muted-foreground" />
-                <p className="font-medium">Ranking sem participantes</p>
-                <p className="max-w-sm text-sm text-muted-foreground">
-                  Servidores menores de idade só entram no ranking se a paróquia
-                  habilitar essa opção explicitamente.
-                </p>
-              </CardContent>
-            </Card>
-          ) : (
-            <Card>
-              <CardContent className="divide-y p-0">
-                {(ranking.data.entries ?? []).map((entry, index) => (
-                  <div
-                    key={entry.serverId}
-                    className="flex items-center gap-4 px-6 py-3.5"
-                  >
-                    <span className="w-6 shrink-0 text-sm font-semibold tabular-nums text-muted-foreground">
-                      {index + 1}
-                    </span>
-                    <p className="min-w-0 flex-1 truncate text-sm font-medium">
-                      {entry.name}
-                    </p>
-                    <span className="shrink-0 text-sm font-semibold tabular-nums">
-                      {entry.points}
-                    </span>
-                  </div>
-                ))}
-              </CardContent>
-            </Card>
-          )}
-        </TabsContent>
-      </Tabs>
       <Card>
         <CardHeader>
           <CardTitle>Como funciona a pontuação</CardTitle>

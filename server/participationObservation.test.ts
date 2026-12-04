@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import { participationObservation } from "../shared/participationObservation";
+
+describe("observações da participação", () => {
+  it("identifica pedido pendente e ausência sem inventar presença ou falta", () => {
+    expect(participationObservation({ status: "CONFIRMED" })).toBe("");
+    expect(
+      participationObservation({
+        status: "CONFIRMED",
+        hasPendingSubstitution: true,
+      })
+    ).toBe("Ausente · substituição solicitada");
+    for (const attendanceStatus of [
+      "COMMUNICATED_ABSENCE",
+      "JUSTIFIED_ABSENCE",
+      "UNJUSTIFIED_ABSENCE",
+    ]) {
+      expect(
+        participationObservation({ status: "CONFIRMED", attendanceStatus })
+      ).toBe("Ausente");
+    }
+    expect(participationObservation({ status: "DECLINED" })).toBe("Ausente");
+    expect(
+      participationObservation({
+        status: "CONFIRMED",
+        attendanceStatus: "PRESENT",
+        hasPendingSubstitution: true,
+      })
+    ).toBe("");
+  });
+  it("identifica original e substituto aprovado, inclusive uma segunda troca", () => {
+    expect(participationObservation({ status: "REPLACED" })).toBe(
+      "Ausente · substituição aprovada"
+    );
+    expect(
+      participationObservation({ status: "PENDING", replacesAssignmentId: 12 })
+    ).toBe("Substituto(a)");
+    expect(
+      participationObservation({ status: "REPLACED", replacesAssignmentId: 12 })
+    ).toBe("Substituto(a) · Ausente · substituição aprovada");
+    expect(
+      participationObservation({
+        status: "CANCELLED",
+        replacesAssignmentId: 12,
+      })
+    ).toBe("");
+  });
+});
