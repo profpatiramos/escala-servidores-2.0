@@ -1,5 +1,28 @@
 import { expect, it } from "vitest";
-import { monthlyPrintWeekends } from "../shared/monthlyPrintLayout";
+import {
+  monthlyPrintEvents,
+  monthlyPrintWeekends,
+} from "../shared/monthlyPrintLayout";
+it("imprime somente publicadas por padrão, incluindo extras sem vazar rascunhos", () => {
+  const events = [
+    { id: 1, date: "2026-12-05", time: "19:00", status: "PUBLISHED" },
+    { id: 2, date: "2026-12-06", time: "08:00", status: "DRAFT" },
+    { id: 3, date: "2026-12-13", time: "10:00", status: "PROPOSED" },
+    { id: 4, date: "2026-12-07", time: "19:00", status: "PUBLISHED" },
+    { id: 5, date: "2026-12-08", time: "19:00", status: "CANCELLED" },
+    { id: 6, date: "2026-12-09", time: "19:00", status: null },
+  ];
+  const published = monthlyPrintEvents(events);
+  expect(published.map(event => event.id)).toEqual([1, 4]);
+  const layout = monthlyPrintWeekends(published);
+  expect(layout.weekends).toHaveLength(1);
+  expect(layout.extras.map(event => event.id)).toEqual([4]);
+  expect(monthlyPrintEvents(events, "ALL").map(event => event.id)).toEqual([
+    1, 2, 3, 4, 6,
+  ]);
+  expect(events).toHaveLength(6);
+  expect(monthlyPrintEvents([{ status: "DRAFT" }])).toEqual([]);
+});
 it("organiza os horários em quatro quadros por fim de semana, em ordem", () => {
   const data = monthlyPrintWeekends([
     { id: 3, date: "2026-12-13", time: "10:00" },

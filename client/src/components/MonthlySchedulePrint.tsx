@@ -1,10 +1,14 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { trpc } from "@/lib/trpc";
 import { formatDate, errorMessage } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { monthlyPrintColors, monthlyTeamName } from "@shared/monthlyTeams";
-import { monthlyPrintWeekends } from "@shared/monthlyPrintLayout";
+import {
+  monthlyPrintEvents,
+  monthlyPrintWeekends,
+  type MonthlyPrintScope,
+} from "@shared/monthlyPrintLayout";
 
 export default function MonthlySchedulePrint({
   year,
@@ -14,6 +18,12 @@ export default function MonthlySchedulePrint({
   month: number;
 }) {
   const [open, setOpen] = useState(false);
+  const [scope, setScope] = useState<MonthlyPrintScope>("PUBLISHED");
+  const scopeName = useId();
+  const scopeLabel =
+    scope === "PUBLISHED"
+      ? "Somente publicadas"
+      : "Todas as celebrações salvas";
   const data = trpc.monthlySchedule.printMonth.useQuery(
     { year, month },
     { enabled: open, staleTime: 0 }
@@ -22,7 +32,8 @@ export default function MonthlySchedulePrint({
     "pt-BR",
     { month: "long", year: "numeric", timeZone: "UTC" }
   );
-  const layout = monthlyPrintWeekends(data.data?.events ?? []);
+  const events = monthlyPrintEvents(data.data?.events ?? [], scope);
+  const layout = monthlyPrintWeekends(events);
   type Event = NonNullable<typeof data.data>["events"][number];
   const eventContent = (event: Event) => (
     <>
@@ -74,6 +85,7 @@ export default function MonthlySchedulePrint({
         <section className="monthly-weekend-page" key={weekend.saturday}>
           <header className="monthly-page-header">
             <h1>Servidores do Altar · {label}</h1>
+            <p className="monthly-event-status">{scopeLabel}</p>
             <h2>
               Fim de semana {index + 1} · {formatDate(weekend.saturday)} e{" "}
               {formatDate(weekend.sunday)}
@@ -105,8 +117,9 @@ export default function MonthlySchedulePrint({
                     ))
                   ) : (
                     <p className="monthly-empty">
-                      Nenhuma celebração salva para este horário no mês
-                      selecionado.
+                      {scope === "PUBLISHED"
+                        ? "Nenhuma celebração publicada para este horário no mês selecionado."
+                        : "Nenhuma celebração salva para este horário no mês selecionado."}
                     </p>
                   )}
                 </article>
@@ -119,6 +132,7 @@ export default function MonthlySchedulePrint({
         <section className="monthly-weekend-page">
           <header className="monthly-page-header">
             <h1>Servidores do Altar · {label}</h1>
+            <p className="monthly-event-status">{scopeLabel}</p>
             <h2>Celebrações extras</h2>
           </header>
           {layout.extras.map(event => (
@@ -131,7 +145,13 @@ export default function MonthlySchedulePrint({
           ))}
         </section>
       )}
-      {!data.data?.events.length && <p>Nenhuma celebração salva neste mês.</p>}
+      {!events.length && (
+        <p>
+          {scope === "PUBLISHED"
+            ? "Nenhuma celebração publicada neste mês."
+            : "Nenhuma celebração salva neste mês."}
+        </p>
+      )}
     </>
   );
   return (
@@ -144,6 +164,39 @@ export default function MonthlySchedulePrint({
         impressão, habilite gráficos de segundo plano para manter os fundos
         coloridos.
       </p>
+      <fieldset className="space-y-2 rounded-lg border p-3">
+        <legend className="px-1 text-sm font-medium">
+          O que deseja imprimir?
+        </legend>
+        <label className="flex cursor-pointer items-center gap-2 text-sm">
+          <input
+            type="radio"
+            name={scopeName}
+            checked={scope === "PUBLISHED"}
+            onChange={() => {
+              setScope("PUBLISHED");
+              setOpen(false);
+            }}
+          />
+          Somente publicadas
+        </label>
+        <label className="flex cursor-pointer items-center gap-2 text-sm">
+          <input
+            type="radio"
+            name={scopeName}
+            checked={scope === "ALL"}
+            onChange={() => {
+              setScope("ALL");
+              setOpen(false);
+            }}
+          />
+          Todas as celebrações salvas
+        </label>
+        <p className="text-xs text-muted-foreground">
+          A opção “Todas” inclui rascunhos e propostas para revisão, com a
+          situação indicada em cada quadro. Canceladas não entram na impressão.
+        </p>
+      </fieldset>
       <Button
         variant="outline"
         onClick={() => {
@@ -163,7 +216,10 @@ export default function MonthlySchedulePrint({
             data.data && (
               <>
                 <div className="flex gap-2">
-                  <Button onClick={() => window.print()}>
+                  <Button
+                    disabled={!events.length}
+                    onClick={() => window.print()}
+                  >
                     Imprimir / salvar PDF
                   </Button>
                   <Button variant="outline" onClick={() => setOpen(false)}>

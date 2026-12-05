@@ -1,4 +1,16 @@
 import { MONTHLY_SLOTS } from "./monthlySchedule";
+
+export type MonthlyPrintScope = "PUBLISHED" | "ALL";
+export function monthlyPrintEvents<T extends { status: string | null }>(
+  events: T[],
+  scope: MonthlyPrintScope = "PUBLISHED"
+) {
+  return events.filter(
+    event =>
+      event.status !== "CANCELLED" &&
+      (scope === "ALL" || event.status === "PUBLISHED")
+  );
+}
 function addDays(date: string, days: number) {
   const value = new Date(`${date}T12:00:00Z`);
   value.setUTCDate(value.getUTCDate() + days);
