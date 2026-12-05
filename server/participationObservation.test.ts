@@ -3,6 +3,15 @@ import { participationObservation } from "../shared/participationObservation";
 
 describe("observações da participação", () => {
   it("identifica pedido pendente e ausência sem inventar presença ou falta", () => {
+    expect(participationObservation({ status: "PENDING" })).toBe(
+      "Aguardando confirmação"
+    );
+    expect(
+      participationObservation({
+        status: "PENDING",
+        attendanceStatus: "PRESENT",
+      })
+    ).toBe("");
     expect(participationObservation({ status: "CONFIRMED" })).toBe("");
     expect(
       participationObservation({
@@ -34,7 +43,7 @@ describe("observações da participação", () => {
     );
     expect(
       participationObservation({ status: "PENDING", replacesAssignmentId: 12 })
-    ).toBe("Substituto(a)");
+    ).toBe("Substituto(a) · Aguardando confirmação");
     expect(
       participationObservation({ status: "REPLACED", replacesAssignmentId: 12 })
     ).toBe("Substituto(a) · Ausente · substituição aprovada");
