@@ -219,7 +219,9 @@ export default function Celebrations() {
 
       <Card>
         <CardContent className="space-y-3 p-5">
-          <Label htmlFor="celebrations-print-month">Mês da impressão</Label>
+          <Label htmlFor="celebrations-print-month">
+            Mês de referência da impressão
+          </Label>
           <Input
             id="celebrations-print-month"
             type="month"
@@ -230,9 +232,10 @@ export default function Celebrations() {
             onChange={event => setPrintMonth(event.target.value)}
           />
           <p className="text-xs text-muted-foreground">
-            A impressão inclui as celebrações salvas do mês escolhido,
-            independentemente do filtro de datas da lista. É o mesmo modelo da
-            Escala Mensal.
+            O mês de referência preenche as datas iniciais da impressão. Ajuste
+            Data inicial e Data final abaixo para imprimir outro período,
+            inclusive entre meses. Essas datas são independentes do filtro da
+            lista.
           </p>
           {validPrintMonth && (
             <MonthlySchedulePrint

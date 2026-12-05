@@ -1,4 +1,35 @@
 import { MONTHLY_SLOTS } from "./monthlySchedule";
+import { z } from "zod";
+import { calendarDateSchema } from "./validation";
+import { monthlyBounds } from "./monthlyReset";
+
+export const monthlyPrintInputSchema = z
+  .object({
+    year: z.number().int().min(2020).max(2100),
+    month: z.number().int().min(1).max(12),
+    from: calendarDateSchema.optional(),
+    to: calendarDateSchema.optional(),
+  })
+  .superRefine((input, ctx) => {
+    if (!!input.from !== !!input.to)
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Informe a data inicial e a data final.",
+      });
+    if (input.from && input.to && input.from > input.to)
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "A data final deve ser igual ou posterior à data inicial.",
+      });
+  });
+
+export function monthlyPrintBounds(
+  input: z.infer<typeof monthlyPrintInputSchema>
+) {
+  return input.from && input.to
+    ? { from: input.from, to: input.to }
+    : monthlyBounds(input.year, input.month);
+}
 
 export type MonthlyPrintScope = "PUBLISHED" | "ALL";
 export function monthlyPrintEvents<T extends { status: string | null }>(

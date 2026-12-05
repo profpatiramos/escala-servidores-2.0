@@ -4,9 +4,13 @@ import { trpc } from "@/lib/trpc";
 import { formatDate, errorMessage } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { monthlyPrintColors, monthlyTeamName } from "@shared/monthlyTeams";
+import { monthlyBounds } from "@shared/monthlyReset";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   monthlyPrintEvents,
   monthlyPrintWeekends,
+  monthlyPrintInputSchema,
   type MonthlyPrintScope,
 } from "@shared/monthlyPrintLayout";
 
@@ -18,6 +22,15 @@ export default function MonthlySchedulePrint({
   month: number;
 }) {
   const [open, setOpen] = useState(false);
+  const defaults = monthlyBounds(year, month);
+  const [from, setFrom] = useState(defaults.from);
+  const [to, setTo] = useState(defaults.to);
+  const validRange = monthlyPrintInputSchema.safeParse({
+    year,
+    month,
+    from,
+    to,
+  });
   const [scope, setScope] = useState<MonthlyPrintScope>("PUBLISHED");
   const scopeName = useId();
   const scopeLabel =
@@ -25,13 +38,10 @@ export default function MonthlySchedulePrint({
       ? "Somente publicadas"
       : "Todas as celebrações salvas";
   const data = trpc.monthlySchedule.printMonth.useQuery(
-    { year, month },
-    { enabled: open, staleTime: 0 }
+    { year, month, from, to },
+    { enabled: open && validRange.success, staleTime: 0 }
   );
-  const label = new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString(
-    "pt-BR",
-    { month: "long", year: "numeric", timeZone: "UTC" }
-  );
+  const label = `${formatDate(from)} a ${formatDate(to)}`;
   const events = monthlyPrintEvents(data.data?.events ?? [], scope);
   const layout = monthlyPrintWeekends(events);
   type Event = NonNullable<typeof data.data>["events"][number];
@@ -117,9 +127,11 @@ export default function MonthlySchedulePrint({
                     ))
                   ) : (
                     <p className="monthly-empty">
-                      {scope === "PUBLISHED"
-                        ? "Nenhuma celebração publicada para este horário no mês selecionado."
-                        : "Nenhuma celebração salva para este horário no mês selecionado."}
+                      {card.date < from || card.date > to
+                        ? "Fora do período selecionado."
+                        : scope === "PUBLISHED"
+                          ? "Nenhuma celebração publicada para este horário no período selecionado."
+                          : "Nenhuma celebração salva para este horário no período selecionado."}
                     </p>
                   )}
                 </article>
@@ -148,8 +160,8 @@ export default function MonthlySchedulePrint({
       {!events.length && (
         <p>
           {scope === "PUBLISHED"
-            ? "Nenhuma celebração publicada neste mês."
-            : "Nenhuma celebração salva neste mês."}
+            ? "Nenhuma celebração publicada neste período."
+            : "Nenhuma celebração salva neste período."}
         </p>
       )}
     </>
@@ -164,6 +176,38 @@ export default function MonthlySchedulePrint({
         impressão, habilite gráficos de segundo plano para manter os fundos
         coloridos.
       </p>
+      <div className="flex flex-wrap gap-4">
+        <div className="space-y-1.5">
+          <Label htmlFor={`${scopeName}-from`}>Data inicial</Label>
+          <Input
+            id={`${scopeName}-from`}
+            type="date"
+            value={from}
+            onChange={event => {
+              setFrom(event.target.value);
+              setOpen(false);
+            }}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor={`${scopeName}-to`}>Data final</Label>
+          <Input
+            id={`${scopeName}-to`}
+            type="date"
+            value={to}
+            onChange={event => {
+              setTo(event.target.value);
+              setOpen(false);
+            }}
+          />
+        </div>
+      </div>
+      {!validRange.success && (
+        <p role="alert" className="text-sm text-destructive">
+          Informe duas datas válidas, com a data final igual ou posterior à
+          inicial.
+        </p>
+      )}
       <fieldset className="space-y-2 rounded-lg border p-3">
         <legend className="px-1 text-sm font-medium">
           O que deseja imprimir?
@@ -199,12 +243,13 @@ export default function MonthlySchedulePrint({
       </fieldset>
       <Button
         variant="outline"
+        disabled={!validRange.success}
         onClick={() => {
           setOpen(true);
           if (open) void data.refetch();
         }}
       >
-        Preparar impressão do mês
+        Preparar impressão do período
       </Button>
       {open && (
         <>

@@ -2,7 +2,41 @@ import { expect, it } from "vitest";
 import {
   monthlyPrintEvents,
   monthlyPrintWeekends,
+  monthlyPrintInputSchema,
+  monthlyPrintBounds,
 } from "../shared/monthlyPrintLayout";
+it("aceita um único dia e intervalos que atravessam meses e anos", () => {
+  for (const [from, to] of [
+    ["2026-12-05", "2026-12-05"],
+    ["2026-11-28", "2026-12-06"],
+    ["2026-12-26", "2027-01-03"],
+  ]) {
+    const input = monthlyPrintInputSchema.parse({
+      year: 2026,
+      month: 12,
+      from,
+      to,
+    });
+    expect(monthlyPrintBounds(input)).toEqual({ from, to });
+  }
+  expect(
+    monthlyPrintBounds(monthlyPrintInputSchema.parse({ year: 2024, month: 2 }))
+  ).toEqual({ from: "2024-02-01", to: "2024-02-29" });
+});
+it("recusa datas inválidas, incompletas ou invertidas antes da consulta", () => {
+  for (const range of [
+    { from: "2026-12-13", to: "2026-12-05" },
+    { from: "2026-02-30", to: "2026-03-01" },
+    { from: "2026-12-05" },
+    { to: "2026-12-05" },
+    { from: "", to: "" },
+  ]) {
+    expect(
+      monthlyPrintInputSchema.safeParse({ year: 2026, month: 12, ...range })
+        .success
+    ).toBe(false);
+  }
+});
 it("imprime somente publicadas por padrão, incluindo extras sem vazar rascunhos", () => {
   const events = [
     { id: 1, date: "2026-12-05", time: "19:00", status: "PUBLISHED" },

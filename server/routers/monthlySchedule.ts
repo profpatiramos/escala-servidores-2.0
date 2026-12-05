@@ -33,18 +33,17 @@ import { ensureUnassignedRole } from "../services/unassignedRole";
 import { celebrationActivitySql } from "../services/celebrationActivity";
 import { participationObservationFields } from "../services/participationObservation";
 import { participationObservation } from "../../shared/participationObservation";
+import {
+  monthlyPrintBounds,
+  monthlyPrintInputSchema,
+} from "../../shared/monthlyPrintLayout";
 
 export const monthlyScheduleRouter = router({
   printMonth: coordinatorProcedure
-    .input(
-      z.object({
-        year: z.number().int().min(2020).max(2100),
-        month: z.number().int().min(1).max(12),
-      })
-    )
+    .input(monthlyPrintInputSchema)
     .query(async ({ ctx, input }) => {
       const db = await getDbOrThrow();
-      const { from, to } = monthlyBounds(input.year, input.month);
+      const { from, to } = monthlyPrintBounds(input);
       const [parish] = await db
         .select({ settings: parishes.settings })
         .from(parishes)
