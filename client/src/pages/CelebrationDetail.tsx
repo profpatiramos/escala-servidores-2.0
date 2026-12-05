@@ -63,6 +63,15 @@ export default function CelebrationDetail() {
   } | null>(null);
   const [draft, setDraft] = useState<DraftAssignment[] | null>(null);
   const [unpublishOpen, setUnpublishOpen] = useState(false);
+  const [archiveTestOpen, setArchiveTestOpen] = useState(false);
+  const archiveTest = trpc.schedules.celebrations.cancel.useMutation({
+    onSuccess: () => {
+      void utils.invalidate();
+      setArchiveTestOpen(false);
+      toast.success("Celebração fictícia arquivada. Histórico preservado.");
+    },
+    onError: error => toast.error(errorMessage(error)),
+  });
 
   const detail = trpc.schedules.get.useQuery(
     { celebrationId },
@@ -208,6 +217,14 @@ export default function CelebrationDetail() {
           </div>
         </div>
       </div>
+
+      {celebration.status === "SCHEDULED" &&
+        celebration.title.startsWith("TESTE FLUXO 26-10") &&
+        celebration.location?.startsWith("Cenário fictício") && (
+          <Button variant="outline" onClick={() => setArchiveTestOpen(true)}>
+            Arquivar teste fictício
+          </Button>
+        )}
 
       <CelebrationNeeds
         celebrationId={celebrationId}
@@ -476,6 +493,47 @@ export default function CelebrationDetail() {
           </CardContent>
         </Card>
       )}
+
+      <Dialog
+        open={archiveTestOpen}
+        onOpenChange={open => {
+          if (!archiveTest.isPending) setArchiveTestOpen(open);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Arquivar teste fictício?</DialogTitle>
+            <DialogDescription>
+              {celebration.title}. A celebração e sua escala serão marcadas como
+              canceladas e sairão das listas e da impressão. Presenças e pontos
+              anteriores ficam preservados no histórico.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={archiveTest.isPending}
+              onClick={() => setArchiveTestOpen(false)}
+            >
+              Voltar
+            </Button>
+            <Button
+              disabled={archiveTest.isPending}
+              onClick={() =>
+                archiveTest.mutate({
+                  id: celebrationId,
+                  reason:
+                    "Retirada dos testes fictícios de fluxo, conforme solicitação da administração.",
+                })
+              }
+            >
+              {archiveTest.isPending
+                ? "Arquivando…"
+                : "Confirmar arquivamento do teste"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={unpublishOpen} onOpenChange={setUnpublishOpen}>
         <DialogContent>

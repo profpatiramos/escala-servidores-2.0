@@ -16,7 +16,7 @@
  * padrão e o ranking de menores também. Gamificação em contexto pastoral com
  * crianças pode virar constrangimento público, então o default é conservador.
  */
-import { and, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 
 import {
   achievements,
@@ -582,7 +582,10 @@ export async function getRanking(params: {
     return { enabled: false, includesMinors: false, entries: [] };
   }
 
-  const conditions = [eq(pointTransactions.parishId, params.parishId)];
+  const conditions = [
+    eq(pointTransactions.parishId, params.parishId),
+    ne(altarServers.status, "INACTIVE"),
+  ];
   if (params.periodStart) {
     conditions.push(
       gte(

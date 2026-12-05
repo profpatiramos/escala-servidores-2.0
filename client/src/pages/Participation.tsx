@@ -114,7 +114,7 @@ export default function Participation() {
                   ? "confirmada"
                   : row.status === "DECLINED"
                     ? "não poderá participar"
-                    : "aguardando resposta"}
+                    : "Aguardando confirmação"}
                 {row.respondedAt
                   ? ` · ${formatDateTime(row.respondedAt, row.timeZone)} · ${row.early ? "com antecedência" : "após o prazo"}`
                   : ""}

@@ -6,7 +6,13 @@ import { ScrollText } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -48,7 +54,10 @@ const ABSENCE_LABELS: Record<string, string> = {
 export default function Reports() {
   const [from, setFrom] = useState(() => isoDate(-30));
   const [to, setTo] = useState(() => isoDate(30));
-  const period = useMemo(() => ({ periodStart: from, periodEnd: to }), [from, to]);
+  const period = useMemo(
+    () => ({ periodStart: from, periodEnd: to }),
+    [from, to]
+  );
 
   const participation = trpc.reports.participation.useQuery(period);
   const confirmations = trpc.reports.confirmations.useQuery(period);
@@ -100,7 +109,9 @@ export default function Reports() {
         <TabsContent value="participation" className="pt-4">
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle className="text-base">Participação por servidor</CardTitle>
+              <CardTitle className="text-base">
+                Participação por servidor
+              </CardTitle>
               <CardDescription>
                 Escalações, presenças e ausências no período selecionado.
               </CardDescription>
@@ -125,7 +136,9 @@ export default function Reports() {
                   <TableBody>
                     {(participation.data ?? []).map(row => (
                       <TableRow key={row.serverId}>
-                        <TableCell className="font-medium">{row.serverName}</TableCell>
+                        <TableCell className="font-medium">
+                          {row.serverName}
+                        </TableCell>
                         <TableCell className="text-right tabular-nums">
                           {row.assignments ?? 0}
                         </TableCell>
@@ -174,15 +187,20 @@ export default function Reports() {
                   <TableBody>
                     {(confirmations.data ?? []).map(row => (
                       <TableRow key={row.assignmentId}>
-                        <TableCell className="font-medium">{row.serverName}</TableCell>
+                        <TableCell className="font-medium">
+                          {row.serverName}
+                        </TableCell>
                         <TableCell>{row.celebrationTitle}</TableCell>
                         <TableCell className="whitespace-nowrap">
-                          {formatDate(row.date)} · {String(row.startTime).slice(0, 5)}
+                          {formatDate(row.date)} ·{" "}
+                          {String(row.startTime).slice(0, 5)}
                         </TableCell>
                         <TableCell>{row.roleName}</TableCell>
                         <TableCell>
                           {row.awaitingResponse ? (
-                            <Badge variant="outline">aguardando resposta</Badge>
+                            <Badge variant="outline">
+                              Aguardando confirmação
+                            </Badge>
                           ) : (
                             <Badge
                               variant={
@@ -193,7 +211,8 @@ export default function Reports() {
                                     : "secondary"
                               }
                             >
-                              {ASSIGNMENT_LABELS[row.assignmentStatus] ?? row.assignmentStatus}
+                              {ASSIGNMENT_LABELS[row.assignmentStatus] ??
+                                row.assignmentStatus}
                             </Badge>
                           )}
                         </TableCell>
@@ -232,13 +251,17 @@ export default function Reports() {
                   <TableBody>
                     {(absences.data ?? []).map(row => (
                       <TableRow key={row.attendanceId}>
-                        <TableCell className="font-medium">{row.serverName}</TableCell>
+                        <TableCell className="font-medium">
+                          {row.serverName}
+                        </TableCell>
                         <TableCell>{row.celebrationTitle}</TableCell>
                         <TableCell>{formatDate(row.date)}</TableCell>
                         <TableCell>
                           <Badge
                             variant={
-                              row.status === "UNJUSTIFIED_ABSENCE" ? "destructive" : "secondary"
+                              row.status === "UNJUSTIFIED_ABSENCE"
+                                ? "destructive"
+                                : "secondary"
                             }
                           >
                             {ABSENCE_LABELS[row.status] ?? row.status}
@@ -259,7 +282,9 @@ export default function Reports() {
         <TabsContent value="roles" className="pt-4">
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle className="text-base">Servidores habilitados por função</CardTitle>
+              <CardTitle className="text-base">
+                Servidores habilitados por função
+              </CardTitle>
               <CardDescription>
                 Funções com poucos habilitados são o gargalo real das escalas.
               </CardDescription>
@@ -278,7 +303,9 @@ export default function Reports() {
                   <TableBody>
                     {(serversByRole.data ?? []).map(row => (
                       <TableRow key={row.parishRoleId}>
-                        <TableCell className="font-medium">{row.roleName}</TableCell>
+                        <TableCell className="font-medium">
+                          {row.roleName}
+                        </TableCell>
                         <TableCell className="text-right tabular-nums">
                           {row.qualified ?? 0}
                         </TableCell>
@@ -299,8 +326,8 @@ export default function Reports() {
                 Trilha de auditoria
               </CardTitle>
               <CardDescription>
-                Registro imutável das ações críticas — nada aqui pode ser editado
-                ou apagado.
+                Registro imutável das ações críticas — nada aqui pode ser
+                editado ou apagado.
               </CardDescription>
             </CardHeader>
             <CardContent className="p-0">
