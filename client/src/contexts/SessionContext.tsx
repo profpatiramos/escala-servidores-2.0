@@ -26,6 +26,7 @@ export type SessionData = {
   serverId: number | null;
   userId: number | null;
   responsibleId: number | null;
+  attendanceValidator?: boolean;
   email: string | null;
   mustChangePassword: boolean;
   pinResetRequested: boolean;

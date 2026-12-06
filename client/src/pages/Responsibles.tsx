@@ -52,7 +52,9 @@ export default function Responsibles() {
   const list = trpc.people.responsibles.list.useQuery({
     includeInactive: false,
   });
-  const [open, setOpen] = useState(() => new URLSearchParams(window.location.search).get("novo") === "1");
+  const [open, setOpen] = useState(
+    () => new URLSearchParams(window.location.search).get("novo") === "1"
+  );
   const [loginTarget, setLoginTarget] = useState<{
     id: number;
     name: string;
@@ -62,6 +64,63 @@ export default function Responsibles() {
   const [loginPassword, setLoginPassword] = useState("");
   const [loginConfirmation, setLoginConfirmation] = useState("");
   const [loginCoordinator, setLoginCoordinator] = useState(false);
+  const [attendanceTarget, setAttendanceTarget] = useState<{
+    id: number;
+    name: string;
+    enabled: boolean;
+    coordinator: boolean;
+  } | null>(null);
+  const [accountTarget, setAccountTarget] = useState<{
+    id: number;
+    name: string;
+  } | null>(null);
+  const [accountUserId, setAccountUserId] = useState("");
+  const [inactiveTarget, setInactiveTarget] = useState<{
+    id: number;
+    name: string;
+  } | null>(null);
+  const members = trpc.parishes.members.useQuery(undefined, {
+    enabled: canManageCoordination && accountTarget !== null,
+  });
+  const activeAccounts = [
+    ...new Map(
+      (members.data ?? [])
+        .filter(
+          member =>
+            member.userStatus === "ACTIVE" &&
+            member.membershipStatus === "ACTIVE"
+        )
+        .map(member => [member.userId, member])
+    ).values(),
+  ];
+  const setAttendance =
+    trpc.people.responsibles.setAttendanceAccess.useMutation({
+      onSuccess: () => {
+        void utils.invalidate();
+        setAttendanceTarget(null);
+        toast.success("Acesso à validação de presenças atualizado.");
+      },
+      onError: error => toast.error(errorMessage(error)),
+    });
+  const linkAccount = trpc.people.responsibles.linkExistingLogin.useMutation({
+    onSuccess: () => {
+      void utils.invalidate();
+      setAccountTarget(null);
+      setAccountUserId("");
+      toast.success(
+        "Cadastro vinculado ao login existente. A senha e os demais perfis foram mantidos."
+      );
+    },
+    onError: error => toast.error(errorMessage(error)),
+  });
+  const inactivate = trpc.people.responsibles.inactivate.useMutation({
+    onSuccess: () => {
+      void utils.invalidate();
+      setInactiveTarget(null);
+      toast.success("Responsável inativado. Histórico preservado.");
+    },
+    onError: error => toast.error(errorMessage(error)),
+  });
   const [newCoordinator, setNewCoordinator] = useState(false);
   const [coordinationTarget, setCoordinationTarget] = useState<{
     id: number;
@@ -353,6 +412,27 @@ export default function Responsibles() {
                           <span className="sr-only"> de {row.name}</span>
                         </Button>
                       )}
+                      {canManageCoordination && row.userId && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            setAttendanceTarget({
+                              id: row.id,
+                              name: row.name,
+                              enabled: row.attendanceValidator,
+                              coordinator: row.coordinator,
+                            })
+                          }
+                        >
+                          Validação de presenças
+                        </Button>
+                      )}
+                      {row.attendanceValidator && !row.coordinator && (
+                        <Badge variant="secondary">
+                          Validador de presenças
+                        </Badge>
+                      )}
                       <Button
                         variant="outline"
                         size="sm"
@@ -383,6 +463,15 @@ export default function Responsibles() {
                         Vincular servidor
                         <span className="sr-only"> a {row.name}</span>
                       </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setInactiveTarget({ id: row.id, name: row.name })
+                        }
+                      >
+                        Inativar
+                      </Button>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -410,6 +499,25 @@ export default function Responsibles() {
               dependentes.
             </DialogDescription>
           </DialogHeader>
+          {canManageCoordination && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                if (loginTarget)
+                  setAccountTarget({
+                    id: loginTarget.id,
+                    name: loginTarget.name,
+                  });
+                setAccountUserId("");
+                setLoginTarget(null);
+                setLoginPassword("");
+                setLoginConfirmation("");
+              }}
+            >
+              Já possui conta? Vincular login existente
+            </Button>
+          )}
           <form
             className="space-y-4"
             onSubmit={event => {
@@ -494,6 +602,42 @@ export default function Responsibles() {
               /acesso e troca a senha no primeiro login. Esta ação não envia
               e-mail automaticamente.
             </p>
+            <ul
+              className="space-y-1 text-xs"
+              aria-label="Requisitos para habilitar acesso"
+            >
+              {[
+                {
+                  ok: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(loginEmail.trim()),
+                  label: "E-mail de acesso válido",
+                },
+                {
+                  ok: loginPassword.length >= 8 && loginPassword.length <= 128,
+                  label: "Senha com 8 a 128 caracteres",
+                },
+                {
+                  ok:
+                    /[a-zA-Z]/.test(loginPassword) &&
+                    /[0-9]/.test(loginPassword),
+                  label: "Senha contendo letras e números",
+                },
+                {
+                  ok: !!loginPassword && loginPassword === loginConfirmation,
+                  label: "Confirmação de senha idêntica",
+                },
+              ].map(item => (
+                <li
+                  key={item.label}
+                  className={
+                    item.ok
+                      ? "text-emerald-700 dark:text-emerald-300"
+                      : "text-muted-foreground"
+                  }
+                >
+                  {item.ok ? "✓" : "○"} {item.label}
+                </li>
+              ))}
+            </ul>
             <DialogFooter>
               <Button
                 type="button"
@@ -530,6 +674,158 @@ export default function Responsibles() {
         </DialogContent>
       </Dialog>
 
+      <Dialog
+        open={attendanceTarget !== null}
+        onOpenChange={open => {
+          if (!open && !setAttendance.isPending) setAttendanceTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Validação de presenças</DialogTitle>
+            <DialogDescription>
+              {attendanceTarget?.name} usará o mesmo login. Este acesso permite
+              conferir presenças e registrar participações extras, sem editar,
+              excluir, publicar ou gerar escalas.
+            </DialogDescription>
+          </DialogHeader>
+          <label className="flex items-start gap-2 rounded border p-3 text-sm">
+            <input
+              type="checkbox"
+              checked={attendanceTarget?.enabled ?? false}
+              disabled={setAttendance.isPending}
+              onChange={event =>
+                setAttendanceTarget(
+                  current =>
+                    current && { ...current, enabled: event.target.checked }
+                )
+              }
+            />
+            Permitir validar presenças
+          </label>
+          {attendanceTarget?.coordinator && (
+            <p className="text-sm text-muted-foreground">
+              Este responsável já tem coordenação completa. As funções completas
+              serão mantidas. Para deixá-lo apenas na validação, desative a
+              coordenação completa separadamente.
+            </p>
+          )}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={setAttendance.isPending}
+              onClick={() => setAttendanceTarget(null)}
+            >
+              Voltar
+            </Button>
+            <Button
+              disabled={setAttendance.isPending || !attendanceTarget}
+              onClick={() =>
+                attendanceTarget &&
+                setAttendance.mutate({
+                  id: attendanceTarget.id,
+                  enabled: attendanceTarget.enabled,
+                })
+              }
+            >
+              Salvar acesso à presença
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={accountTarget !== null}
+        onOpenChange={open => {
+          if (!open && !linkAccount.isPending) setAccountTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Vincular login existente</DialogTitle>
+            <DialogDescription>
+              Selecione a conta da mesma pessoa que {accountTarget?.name}, já
+              ativa nesta paróquia. A senha, o perfil administrativo e os outros
+              acessos não serão alterados.
+            </DialogDescription>
+          </DialogHeader>
+          <Label htmlFor="existing-responsible-user">Conta existente</Label>
+          <select
+            id="existing-responsible-user"
+            className="w-full rounded border bg-background p-2"
+            value={accountUserId}
+            onChange={event => setAccountUserId(event.target.value)}
+          >
+            <option value="">Selecione a conta da mesma pessoa</option>
+            {activeAccounts.map(account => (
+              <option key={account.userId} value={account.userId}>
+                {account.name} · {account.email}
+              </option>
+            ))}
+          </select>
+          {members.isError && (
+            <p role="alert">Não foi possível carregar as contas.</p>
+          )}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={linkAccount.isPending}
+              onClick={() => setAccountTarget(null)}
+            >
+              Voltar
+            </Button>
+            <Button
+              disabled={
+                linkAccount.isPending || !accountTarget || !accountUserId
+              }
+              onClick={() =>
+                accountTarget &&
+                linkAccount.mutate({
+                  id: accountTarget.id,
+                  userId: Number(accountUserId),
+                })
+              }
+            >
+              Confirmar vínculo da conta
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={inactiveTarget !== null}
+        onOpenChange={open => {
+          if (!open && !inactivate.isPending) setInactiveTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Inativar responsável?</DialogTitle>
+            <DialogDescription>
+              {inactiveTarget?.name} sairá da lista ativa. O histórico será
+              preservado e os vínculos familiares serão desativados. Dependentes
+              menores precisam ter outro responsável ativo. Outros perfis, como
+              administrador ou coordenador completo, são preservados.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={inactivate.isPending}
+              onClick={() => setInactiveTarget(null)}
+            >
+              Voltar
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={inactivate.isPending || !inactiveTarget}
+              onClick={() =>
+                inactiveTarget && inactivate.mutate({ id: inactiveTarget.id })
+              }
+            >
+              Confirmar inativação
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={coordinationTarget !== null}
         onOpenChange={value => {
@@ -843,8 +1139,22 @@ export default function Responsibles() {
                     </option>
                   ))}
                 </select>
-                <a href="/servidores?novo=1" target="_blank" rel="noopener noreferrer" className="inline-block text-sm text-primary underline">Cadastrar servidor em nova aba</a>
-                <Button type="button" variant="ghost" size="sm" onClick={() => void servers.refetch()}>Atualizar lista de servidores</Button>
+                <a
+                  href="/servidores?novo=1"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-block text-sm text-primary underline"
+                >
+                  Cadastrar servidor em nova aba
+                </a>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void servers.refetch()}
+                >
+                  Atualizar lista de servidores
+                </Button>
                 {servers.isError && (
                   <p role="alert" className="text-sm text-destructive">
                     Não foi possível carregar os servidores.{" "}

@@ -34,6 +34,7 @@ import {
   familyLinks,
   formations,
   parishMembers,
+  parishes,
   parishRoles,
   responsibles,
   serverAccess,
@@ -48,7 +49,16 @@ import {
 import { getDbOrThrow } from "../db";
 import { recordAudit } from "../services/audit";
 import { issueAccessCode } from "../services/accessCodes";
-import { enableResponsibleLogin, setResponsibleCoordination } from "../services/responsibleLogin";
+import {
+  enableResponsibleLogin,
+  setResponsibleCoordination,
+} from "../services/responsibleLogin";
+import {
+  inactivateResponsible,
+  linkResponsibleAccount,
+  setAttendanceValidator,
+} from "../services/responsibleManagement";
+import { hasAttendanceAccess } from "../../shared/attendanceAccess";
 import {
   badRequest,
   forbidden,
@@ -88,12 +98,39 @@ export const peopleRouter = router({
   // RESPONSÁVEIS
   // =========================================================================
   responsibles: router({
-    dependents: coordinatorProcedure.input(z.object({id:z.number().int().positive()})).query(async({ctx,input})=>{
-      const db=await getDbOrThrow();
-      const [responsible]=await db.select({id:responsibles.id}).from(responsibles).where(and(eq(responsibles.id,input.id),eq(responsibles.parishId,ctx.parishId))).limit(1);
-      if(!responsible)throw notFound("Responsável");
-      return db.select({id:altarServers.id,name:altarServers.name,status:altarServers.status}).from(familyLinks).innerJoin(altarServers,eq(altarServers.id,familyLinks.serverId)).where(and(eq(familyLinks.parishId,ctx.parishId),eq(familyLinks.responsibleId,input.id),eq(familyLinks.status,"ACTIVE"),eq(altarServers.parishId,ctx.parishId))).orderBy(altarServers.name);
-    }),
+    dependents: coordinatorProcedure
+      .input(z.object({ id: z.number().int().positive() }))
+      .query(async ({ ctx, input }) => {
+        const db = await getDbOrThrow();
+        const [responsible] = await db
+          .select({ id: responsibles.id })
+          .from(responsibles)
+          .where(
+            and(
+              eq(responsibles.id, input.id),
+              eq(responsibles.parishId, ctx.parishId)
+            )
+          )
+          .limit(1);
+        if (!responsible) throw notFound("Responsável");
+        return db
+          .select({
+            id: altarServers.id,
+            name: altarServers.name,
+            status: altarServers.status,
+          })
+          .from(familyLinks)
+          .innerJoin(altarServers, eq(altarServers.id, familyLinks.serverId))
+          .where(
+            and(
+              eq(familyLinks.parishId, ctx.parishId),
+              eq(familyLinks.responsibleId, input.id),
+              eq(familyLinks.status, "ACTIVE"),
+              eq(altarServers.parishId, ctx.parishId)
+            )
+          )
+          .orderBy(altarServers.name);
+      }),
     enableLogin: coordinatorProcedure
       .input(
         z.object({
@@ -104,7 +141,13 @@ export const peopleRouter = router({
         })
       )
       .mutation(async ({ ctx, input }) => {
-        if (input.coordinator && !["SUPER_ADMIN", "PARISH_ADMIN"].includes(ctx.actor.role)) throw forbidden("Somente a administração pode conceder acesso à coordenação.");
+        if (
+          input.coordinator &&
+          !["SUPER_ADMIN", "PARISH_ADMIN"].includes(ctx.actor.role)
+        )
+          throw forbidden(
+            "Somente a administração pode conceder acesso à coordenação."
+          );
         const result = await enableResponsibleLogin({
           parishId: ctx.parishId,
           responsibleId: input.id,
@@ -121,11 +164,82 @@ export const peopleRouter = router({
         });
         return result;
       }),
-    setCoordination: parishAdminProcedure.input(z.object({ id: z.number().int().positive(), enabled: z.boolean() })).mutation(async ({ ctx, input }) => {
-      const result = await setResponsibleCoordination({ parishId: ctx.parishId, responsibleId: input.id, enabled: input.enabled });
-      await recordAudit(ctx.actor, { action: "RESPONSIBLE_UPDATED", entityType: "responsible", entityId: input.id, metadata: { coordinator: input.enabled }, ...requestMeta(ctx) });
-      return result;
-    }),
+    setCoordination: parishAdminProcedure
+      .input(
+        z.object({ id: z.number().int().positive(), enabled: z.boolean() })
+      )
+      .mutation(async ({ ctx, input }) => {
+        const result = await setResponsibleCoordination({
+          parishId: ctx.parishId,
+          responsibleId: input.id,
+          enabled: input.enabled,
+        });
+        await recordAudit(ctx.actor, {
+          action: "RESPONSIBLE_UPDATED",
+          entityType: "responsible",
+          entityId: input.id,
+          metadata: { coordinator: input.enabled },
+          ...requestMeta(ctx),
+        });
+        return result;
+      }),
+    setAttendanceAccess: parishAdminProcedure
+      .input(
+        z.object({ id: z.number().int().positive(), enabled: z.boolean() })
+      )
+      .mutation(async ({ ctx, input }) => {
+        const result = await setAttendanceValidator({
+          parishId: ctx.parishId,
+          responsibleId: input.id,
+          enabled: input.enabled,
+        });
+        await recordAudit(ctx.actor, {
+          action: "RESPONSIBLE_UPDATED",
+          entityType: "responsible",
+          entityId: input.id,
+          metadata: { attendanceValidator: input.enabled },
+          ...requestMeta(ctx),
+        });
+        return result;
+      }),
+    linkExistingLogin: parishAdminProcedure
+      .input(
+        z.object({
+          id: z.number().int().positive(),
+          userId: z.number().int().positive(),
+        })
+      )
+      .mutation(async ({ ctx, input }) => {
+        const result = await linkResponsibleAccount({
+          parishId: ctx.parishId,
+          responsibleId: input.id,
+          userId: input.userId,
+        });
+        await recordAudit(ctx.actor, {
+          action: "RESPONSIBLE_UPDATED",
+          entityType: "responsible",
+          entityId: input.id,
+          metadata: { linkedExistingUserId: input.userId },
+          ...requestMeta(ctx),
+        });
+        return result;
+      }),
+    inactivate: coordinatorProcedure
+      .input(z.object({ id: z.number().int().positive() }))
+      .mutation(async ({ ctx, input }) => {
+        const result = await inactivateResponsible({
+          parishId: ctx.parishId,
+          responsibleId: input.id,
+        });
+        await recordAudit(ctx.actor, {
+          action: "RESPONSIBLE_UPDATED",
+          entityType: "responsible",
+          entityId: input.id,
+          metadata: { status: "INACTIVE" },
+          ...requestMeta(ctx),
+        });
+        return result;
+      }),
     /** Lista os responsáveis da paróquia com a contagem de dependentes ativos. */
     list: coordinatorProcedure
       .input(
@@ -161,7 +275,22 @@ export const peopleRouter = router({
 
         if (rows.length === 0) return [];
 
-        const coordination = await db.select({ userId: parishMembers.userId }).from(parishMembers).where(and(eq(parishMembers.parishId, ctx.parishId), eq(parishMembers.role, "COORDINATOR"), eq(parishMembers.status, "ACTIVE")));
+        const [parishSettings] = await db
+          .select({ settings: parishes.settings })
+          .from(parishes)
+          .where(eq(parishes.id, ctx.parishId))
+          .limit(1);
+
+        const coordination = await db
+          .select({ userId: parishMembers.userId })
+          .from(parishMembers)
+          .where(
+            and(
+              eq(parishMembers.parishId, ctx.parishId),
+              eq(parishMembers.role, "COORDINATOR"),
+              eq(parishMembers.status, "ACTIVE")
+            )
+          );
         const coordinatorIds = new Set(coordination.map(m => m.userId));
 
         const dependentCounts = await db
@@ -186,6 +315,9 @@ export const peopleRouter = router({
           ...row,
           dependents: countMap.get(row.id) ?? 0,
           coordinator: row.userId !== null && coordinatorIds.has(row.userId),
+          attendanceValidator:
+            row.userId !== null &&
+            hasAttendanceAccess(parishSettings?.settings, row.userId),
         }));
       }),
 
@@ -214,8 +346,17 @@ export const peopleRouter = router({
         })
       )
       .mutation(async ({ ctx, input }) => {
-        if (input.coordinator && !["SUPER_ADMIN", "PARISH_ADMIN"].includes(ctx.actor.role)) throw forbidden("Somente a administração pode conceder acesso à coordenação.");
-        if (input.coordinator && !input.temporaryPassword) throw badRequest("Informe e-mail e senha provisória para habilitar também o acesso à coordenação.");
+        if (
+          input.coordinator &&
+          !["SUPER_ADMIN", "PARISH_ADMIN"].includes(ctx.actor.role)
+        )
+          throw forbidden(
+            "Somente a administração pode conceder acesso à coordenação."
+          );
+        if (input.coordinator && !input.temporaryPassword)
+          throw badRequest(
+            "Informe e-mail e senha provisória para habilitar também o acesso à coordenação."
+          );
         const db = await getDbOrThrow();
         const email = input.email?.toLowerCase() ?? null;
 
@@ -291,7 +432,23 @@ export const peopleRouter = router({
                   status: "ACTIVE",
                 });
               }
-              if (input.coordinator) await db.insert(parishMembers).values({ parishId: ctx.parishId, userId: existing.id, role: "COORDINATOR", status: "ACTIVE" }).onConflictDoUpdate({ target: [parishMembers.parishId, parishMembers.userId, parishMembers.role], set: { status: "ACTIVE" } });
+              if (input.coordinator)
+                await db
+                  .insert(parishMembers)
+                  .values({
+                    parishId: ctx.parishId,
+                    userId: existing.id,
+                    role: "COORDINATOR",
+                    status: "ACTIVE",
+                  })
+                  .onConflictDoUpdate({
+                    target: [
+                      parishMembers.parishId,
+                      parishMembers.userId,
+                      parishMembers.role,
+                    ],
+                    set: { status: "ACTIVE" },
+                  });
             }
           }
 
@@ -363,7 +520,7 @@ export const peopleRouter = router({
             .optional()
             .nullable(),
           notes: z.string().trim().max(1000).optional().nullable(),
-          status: z.enum(["ACTIVE", "INACTIVE"]).optional(),
+          status: z.literal("ACTIVE").optional(),
         })
       )
       .mutation(async ({ ctx, input }) => {

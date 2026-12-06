@@ -2,6 +2,8 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   auditLogs,
+  altarServers,
+  parishRoles,
   attendanceRecords,
   celebrations,
   scheduleAssignments,
@@ -13,6 +15,7 @@ import { getDbOrThrow } from "../db";
 import {
   badRequest,
   coordinatorProcedure,
+  attendanceProcedure,
   notFound,
   parishProcedure,
   router,
@@ -21,6 +24,8 @@ import {
 import { validateAssignments } from "../services/scheduleValidation";
 import { grantPoints } from "../services/gamification";
 import { recordAudit } from "../services/audit";
+import { attendanceValidationOpen } from "../../shared/attendanceAccess";
+import { registerExtraAttendance } from "../services/extraAttendance";
 
 type Activity = {
   assignmentId: number;
@@ -64,23 +69,85 @@ async function activities(
   // Raw SQL bypasses Drizzle's timestamp decoder: UTC timestamp columns arrive
   // without an offset. Decode them before serializing to the browser, where a
   // bare timestamp would otherwise be interpreted in the device's local zone.
-  const rows = result.rows as unknown as Array<Omit<Activity, "respondedAt" | "checkedInAt"> & {
-    respondedAt: Date | string | null;
-    checkedInAt: Date | string | null;
-  }>;
+  const rows = result.rows as unknown as Array<
+    Omit<Activity, "respondedAt" | "checkedInAt"> & {
+      respondedAt: Date | string | null;
+      checkedInAt: Date | string | null;
+    }
+  >;
   const instant = (value: Date | string | null) => {
     if (!value || value instanceof Date) return value ?? null;
-    return new Date(/(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(value)
-      ? value
-      : `${value.replace(" ", "T")}Z`);
+    return new Date(
+      /(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(value)
+        ? value
+        : `${value.replace(" ", "T")}Z`
+    );
   };
-  return rows.map(row => ({ ...row, respondedAt: instant(row.respondedAt), checkedInAt: instant(row.checkedInAt) }));
+  return rows.map(row => ({
+    ...row,
+    respondedAt: instant(row.respondedAt),
+    checkedInAt: instant(row.checkedInAt),
+  }));
 }
 export const participationRouter = router({
   mine: serverProcedure.query(({ ctx }) =>
     activities(ctx.parishId, ctx.actor.server.id)
   ),
-  report: coordinatorProcedure
+  attendanceCelebrations: attendanceProcedure.query(async ({ ctx }) => {
+    const db = await getDbOrThrow();
+    const rows = await db.execute(
+      sql`SELECT e.id,e.title,e.date::text AS date,e."startTime"::text AS "startTime" FROM celebrations e JOIN schedules sc ON sc."celebrationId"=e.id AND sc."parishId"=${ctx.parishId} JOIN parishes p ON p.id=e."parishId" WHERE e."parishId"=${ctx.parishId} AND sc.status='PUBLISHED' AND e.status IN ('SCHEDULED','DONE') AND e.date BETWEEN (CURRENT_TIMESTAMP AT TIME ZONE p.timezone)::date-30 AND (CURRENT_TIMESTAMP AT TIME ZONE p.timezone)::date+90 ORDER BY e.date,e."startTime" LIMIT 1000`
+    );
+    return rows.rows as unknown as {
+      id: number;
+      title: string;
+      date: string;
+      startTime: string;
+    }[];
+  }),
+  extraOptions: attendanceProcedure.query(async ({ ctx }) => {
+    const db = await getDbOrThrow();
+    const [servers, roles] = await Promise.all([
+      db
+        .select({ id: altarServers.id, name: altarServers.name })
+        .from(altarServers)
+        .where(
+          and(
+            eq(altarServers.parishId, ctx.parishId),
+            sql`${altarServers.status}<>'INACTIVE'`
+          )
+        )
+        .orderBy(altarServers.name),
+      db
+        .select({ id: parishRoles.id, name: parishRoles.name })
+        .from(parishRoles)
+        .where(
+          and(
+            eq(parishRoles.parishId, ctx.parishId),
+            eq(parishRoles.status, "ACTIVE")
+          )
+        )
+        .orderBy(parishRoles.name),
+    ]);
+    return { servers, roles };
+  }),
+  registerExtra: attendanceProcedure
+    .input(
+      z.object({
+        celebrationId: z.number().int().positive(),
+        serverId: z.number().int().positive(),
+        parishRoleId: z.number().int().nonnegative().default(0),
+        reason: z.string().trim().min(3).max(500),
+      })
+    )
+    .mutation(({ ctx, input }) =>
+      registerExtraAttendance({
+        ...input,
+        parishId: ctx.parishId,
+        actor: ctx.actor,
+      })
+    ),
+  report: attendanceProcedure
     .input(z.object({ celebrationId: z.number().int().positive() }))
     .query(({ ctx, input }) =>
       activities(ctx.parishId, undefined, input.celebrationId)
@@ -130,7 +197,7 @@ export const participationRouter = router({
       });
       return { success: true };
     }),
-  validatePresence: coordinatorProcedure
+  validatePresence: attendanceProcedure
     .input(z.object({ assignmentId: z.number().int().positive() }))
     .mutation(async ({ ctx, input }) => {
       const db = await getDbOrThrow();
@@ -151,8 +218,10 @@ export const participationRouter = router({
       const row = (
         await activities(ctx.parishId, undefined, a.celebrationId)
       ).find(r => r.assignmentId === a.id);
-      if (!row || Date.now() < row.start)
-        throw badRequest("Valide a presença a partir do início da celebração.");
+      if (!row || !attendanceValidationOpen(row.start))
+        throw badRequest(
+          "Valide a presença a partir de 15 minutos antes do início da celebração."
+        );
       await db
         .insert(attendanceRecords)
         .values({
@@ -356,7 +425,7 @@ export const participationRouter = router({
       });
       return { success: true };
     }),
-  extras: coordinatorProcedure.query(async ({ ctx }) => {
+  extras: attendanceProcedure.query(async ({ ctx }) => {
     const db = await getDbOrThrow();
     const rows = await db.execute(
       sql`SELECT l.id,l."actorServerId" AS "serverId",l."actorLabel" AS "serverName",l."entityId" AS "celebrationId",(l.metadata->>'parishRoleId')::int AS "parishRoleId",e.title,e.date::text AS date FROM audit_logs l JOIN celebrations e ON e.id=l."entityId" AND e."parishId"=${ctx.parishId} WHERE l."parishId"=${ctx.parishId} AND l."entityType"='extra_service' AND NOT EXISTS(SELECT 1 FROM audit_logs resolved WHERE resolved."parishId"=${ctx.parishId} AND resolved."entityType"='extra_service_resolved' AND resolved."entityId"=l.id) ORDER BY l."createdAt" DESC LIMIT 200`
@@ -371,7 +440,7 @@ export const participationRouter = router({
       date: string;
     }[];
   }),
-  reviewExtra: coordinatorProcedure
+  reviewExtra: attendanceProcedure
     .input(
       z.object({
         requestId: z.number().int().positive(),

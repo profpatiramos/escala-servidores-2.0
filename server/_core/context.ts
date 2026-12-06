@@ -24,7 +24,11 @@ export async function createContext(
   let actor: Actor | null = null;
 
   try {
-    if ((opts.req.headers.cookie ?? "").split(";").some(part => part.trim().startsWith(`${COOKIE_NAME}=`))) {
+    if (
+      (opts.req.headers.cookie ?? "")
+        .split(";")
+        .some(part => part.trim().startsWith(`${COOKIE_NAME}=`))
+    ) {
       user = await sdk.authenticateRequest(opts.req);
     }
   } catch (error) {
@@ -53,6 +57,7 @@ export async function createContext(
         parishId: scope.parishId,
         role: scope.role,
         responsibleId: scope.responsibleId,
+        attendanceValidator: scope.attendanceValidator,
         sessionId: 0,
       };
     } catch {
@@ -69,7 +74,9 @@ export async function createContext(
 }
 
 /** Lê o token da sessão própria a partir do cookie da aplicação. */
-function readSessionToken(req: CreateExpressContextOptions["req"]): string | null {
+function readSessionToken(
+  req: CreateExpressContextOptions["req"]
+): string | null {
   const header = req.headers.cookie;
   if (!header) return null;
   for (const part of header.split(";")) {

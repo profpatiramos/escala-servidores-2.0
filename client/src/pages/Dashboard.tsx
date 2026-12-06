@@ -63,14 +63,14 @@ export default function Dashboard() {
     { enabled: isManager }
   );
   const extraRequests = trpc.participation.extras.useQuery(undefined, {
-    enabled: isManager,
+    enabled: isManager || !!session?.attendanceValidator,
     refetchInterval: 30000,
   });
   const pending = trpc.confirmations.pending.useQuery(undefined, {
-    enabled: session?.role === "RESPONSIBLE" || session?.role === "SERVER",
+    enabled: !!session?.responsibleId || session?.role === "SERVER",
   });
   const dependents = trpc.people.myDependents.useQuery(undefined, {
-    enabled: session?.role === "RESPONSIBLE",
+    enabled: !!session?.responsibleId,
   });
 
   if (!session) return null;
@@ -92,7 +92,7 @@ export default function Dashboard() {
             : "Acompanhe as confirmações e a agenda da sua família."}
         </p>
       </header>
-      {isManager && (
+      {(isManager || session.attendanceValidator) && (
         <Card>
           <CardContent className="flex flex-wrap items-center justify-between gap-3 p-5">
             <div>
@@ -246,7 +246,7 @@ export default function Dashboard() {
         </>
       )}
 
-      {session.role === "RESPONSIBLE" && (
+      {session.responsibleId && (
         <>
           <section className="grid gap-4 sm:grid-cols-3">
             <StatCard

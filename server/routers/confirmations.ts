@@ -323,7 +323,7 @@ export const confirmationsRouter = router({
 
     if (ctx.actor.type === "SERVER") {
       serverIds = [ctx.actor.server.id];
-    } else if (ctx.actor.role === "RESPONSIBLE") {
+    } else if (ctx.actor.responsibleId) {
       const links = await db
         .select({ serverId: familyLinks.serverId })
         .from(familyLinks)
@@ -332,6 +332,8 @@ export const confirmationsRouter = router({
           and(
             eq(familyLinks.parishId, ctx.parishId),
             eq(responsibles.userId, ctx.actor.user.id),
+            eq(responsibles.status, "ACTIVE"),
+            eq(familyLinks.status, "ACTIVE"),
             isNull(familyLinks.endedAt)
           )
         );

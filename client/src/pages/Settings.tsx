@@ -64,9 +64,17 @@ export default function Settings() {
   const { session } = useSession();
   const isPlatformAdmin = session?.role === "SUPER_ADMIN";
   const selectedParish =
-    new URLSearchParams(window.location.search).get("paroquia") ?? (() => { try { return sessionStorage.getItem("managed-parish") ?? ""; } catch { return ""; } })();
+    new URLSearchParams(window.location.search).get("paroquia") ??
+    (() => {
+      try {
+        return sessionStorage.getItem("managed-parish") ?? "";
+      } catch {
+        return "";
+      }
+    })();
+  const canManage = isPlatformAdmin || session?.role === "PARISH_ADMIN";
   const hasParish =
-    !!session && (!isPlatformAdmin || /^[1-9]\d*$/.test(selectedParish));
+    canManage && (!isPlatformAdmin || /^[1-9]\d*$/.test(selectedParish));
   const parishes = trpc.parishes.list.useQuery(undefined, {
     enabled: isPlatformAdmin,
   });
@@ -75,6 +83,21 @@ export default function Settings() {
   });
   const members = trpc.parishes.members.useQuery(undefined, {
     enabled: hasParish,
+  });
+  const [accessTarget, setAccessTarget] = useState<{
+    userId: number;
+    name: string;
+    mode: "PARISH_ADMIN" | "COORDINATOR" | "ATTENDANCE" | "RESPONSIBLE";
+  } | null>(null);
+  const setAccountAccess = trpc.parishes.setAccountAccess.useMutation({
+    onSuccess: () => {
+      void utils.invalidate();
+      setAccessTarget(null);
+      toast.success(
+        "Funções atualizadas. O login e os vínculos familiares foram preservados."
+      );
+    },
+    onError: error => toast.error(errorMessage(error)),
   });
   const gamification = trpc.gamification.settings.get.useQuery(undefined, {
     enabled: hasParish,
@@ -154,6 +177,14 @@ export default function Settings() {
   });
 
   const g = gamification.data;
+
+  if (!canManage)
+    return (
+      <p className="p-6">
+        A gestão de funções e configurações é exclusiva do administrador da
+        paróquia.
+      </p>
+    );
 
   return (
     <div className="space-y-6">
@@ -454,7 +485,9 @@ export default function Settings() {
                     Equipe da paróquia
                   </CardTitle>
                   <CardDescription>
-                    Administradores, coordenadores e responsáveis.
+                    Somente o administrador da paróquia pode atribuir funções.
+                    Coordenação completa gerencia escalas; validação de
+                    presenças não permite gerar, editar ou publicar escalas.
                   </CardDescription>
                 </div>
                 <Button
@@ -473,7 +506,9 @@ export default function Settings() {
                 <div className="p-6">
                   <Skeleton className="h-24 w-full" />
                 </div>
-              ) : (members.data ?? []).length === 0 ? (
+              ) : (members.data ?? []).filter(
+                  member => member.membershipStatus === "ACTIVE"
+                ).length === 0 ? (
                 <p className="px-6 pb-6 text-sm text-muted-foreground">
                   Nenhum membro cadastrado.
                 </p>
@@ -488,42 +523,148 @@ export default function Settings() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {(members.data ?? []).map(member => (
-                      <TableRow key={member.membershipId}>
-                        <TableCell className="font-medium">
-                          {member.name}
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
-                          {member.email}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="outline">
-                            {ROLE_LABELS[member.role] ?? member.role}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="text-destructive"
-                            disabled={removeMember.isPending}
-                            onClick={() =>
-                              removeMember.mutate({
-                                membershipId: member.membershipId,
-                              })
-                            }
-                          >
-                            Remover
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                    {(members.data ?? [])
+                      .filter(member => member.membershipStatus === "ACTIVE")
+                      .map(member => (
+                        <TableRow key={member.membershipId}>
+                          <TableCell className="font-medium">
+                            {member.name}
+                          </TableCell>
+                          <TableCell className="text-sm text-muted-foreground">
+                            {member.email}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="outline">
+                              {ROLE_LABELS[member.role] ?? member.role}
+                            </Badge>
+                            {member.attendanceValidator &&
+                              member.role === "RESPONSIBLE" && (
+                                <Badge variant="secondary">
+                                  Validação de presenças
+                                </Badge>
+                              )}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={member.userStatus !== "ACTIVE"}
+                              onClick={() => {
+                                const roles = (members.data ?? [])
+                                  .filter(
+                                    item =>
+                                      item.userId === member.userId &&
+                                      item.membershipStatus === "ACTIVE"
+                                  )
+                                  .map(item => item.role);
+                                setAccessTarget({
+                                  userId: member.userId,
+                                  name:
+                                    member.name ?? member.email ?? "Usuário",
+                                  mode: roles.includes("PARISH_ADMIN")
+                                    ? "PARISH_ADMIN"
+                                    : roles.includes("COORDINATOR")
+                                      ? "COORDINATOR"
+                                      : member.attendanceValidator
+                                        ? "ATTENDANCE"
+                                        : "RESPONSIBLE",
+                                });
+                              }}
+                            >
+                              Gerenciar funções
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="text-destructive"
+                              disabled={removeMember.isPending}
+                              onClick={() =>
+                                removeMember.mutate({
+                                  membershipId: member.membershipId,
+                                })
+                              }
+                            >
+                              Remover
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
                   </TableBody>
                 </Table>
               )}
             </CardContent>
           </Card>
 
+          <Dialog
+            open={accessTarget !== null}
+            onOpenChange={open => {
+              if (!open && !setAccountAccess.isPending) setAccessTarget(null);
+            }}
+          >
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Gerenciar funções</DialogTitle>
+                <DialogDescription>
+                  {accessTarget?.name}. Escolha o acesso operacional desta
+                  conta. O login, a senha e os vínculos familiares serão
+                  mantidos. A paróquia precisa conservar pelo menos um
+                  administrador ativo.
+                </DialogDescription>
+              </DialogHeader>
+              <Label htmlFor="account-access-mode">Função de acesso</Label>
+              <select
+                id="account-access-mode"
+                className="w-full rounded border bg-background p-2"
+                value={accessTarget?.mode ?? "RESPONSIBLE"}
+                onChange={event =>
+                  setAccessTarget(
+                    current =>
+                      current && {
+                        ...current,
+                        mode: event.target.value as NonNullable<
+                          typeof accessTarget
+                        >["mode"],
+                      }
+                  )
+                }
+              >
+                <option value="PARISH_ADMIN">Administrador da paróquia</option>
+                <option value="COORDINATOR">Coordenação completa</option>
+                <option value="ATTENDANCE">
+                  Somente validação de presenças
+                </option>
+                <option value="RESPONSIBLE">
+                  Somente responsável pelos dependentes
+                </option>
+              </select>
+              <p className="text-sm text-muted-foreground">
+                O validador confere presenças e registra quem serviu fora da
+                escala. Não altera as escalas nem concede funções a outras
+                pessoas. O acesso familiar, quando existente, é preservado.
+              </p>
+              <DialogFooter>
+                <Button
+                  variant="outline"
+                  disabled={setAccountAccess.isPending}
+                  onClick={() => setAccessTarget(null)}
+                >
+                  Voltar
+                </Button>
+                <Button
+                  disabled={setAccountAccess.isPending || !accessTarget}
+                  onClick={() =>
+                    accessTarget &&
+                    setAccountAccess.mutate({
+                      userId: accessTarget.userId,
+                      mode: accessTarget.mode,
+                    })
+                  }
+                >
+                  Salvar funções
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
           <Dialog open={memberOpen} onOpenChange={setMemberOpen}>
             <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
               <DialogHeader>

@@ -174,7 +174,7 @@ const ROLE_LABELS: Record<RoleName, string> = {
 
 export default function AppLayout({ children }: { children: ReactNode }) {
   const [location] = useLocation();
-  const { session } = useSession();
+  const { session, isManager } = useSession();
   const [mobileOpen, setMobileOpen] = useState(false);
   const utils = trpc.useUtils();
   const hasManagedParish = (() => {
@@ -211,7 +211,23 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
   if (!session) return null;
 
-  const items = NAV_ITEMS.filter(item => item.roles.includes(session.role));
+  const attendanceOnly =
+    !!session.attendanceValidator &&
+    session.role === "RESPONSIBLE" &&
+    !isManager;
+  const roleLabel = attendanceOnly
+    ? session.responsibleId
+      ? "Responsável · validação de presenças"
+      : "Validador de presenças"
+    : ROLE_LABELS[session.role];
+  const items =
+    attendanceOnly && !session.responsibleId
+      ? NAV_ITEMS.filter(item => item.href === "/participacoes")
+      : NAV_ITEMS.filter(
+          item =>
+            item.roles.includes(session.role) ||
+            (item.href === "/participacoes" && session.attendanceValidator)
+        );
   const initials = session.displayName
     .split(" ")
     .filter(Boolean)
@@ -319,7 +335,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
               {session.displayName}
             </p>
             <p className="truncate text-xs text-muted-foreground">
-              {ROLE_LABELS[session.role]}
+              {roleLabel}
             </p>
           </div>
         </div>
@@ -401,7 +417,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                 "Administração da plataforma"}
             </p>
             <p className="truncate text-xs text-muted-foreground">
-              {ROLE_LABELS[session.role]}
+              {roleLabel}
             </p>
           </div>
 

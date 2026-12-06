@@ -3,6 +3,7 @@
  * emissão e revogação de sessões, bloqueio por tentativas inválidas.
  */
 import { SECURITY, type RoleName } from "@shared/domain";
+import { hasAttendanceAccess } from "../../shared/attendanceAccess";
 import { TRPCError } from "@trpc/server";
 import { and, eq, gt, isNull, or } from "drizzle-orm";
 
@@ -33,7 +34,10 @@ function invalidCredentials(): TRPCError {
 }
 
 function accountLocked(until: Date): TRPCError {
-  const minutes = Math.max(1, Math.ceil((until.getTime() - Date.now()) / 60000));
+  const minutes = Math.max(
+    1,
+    Math.ceil((until.getTime() - Date.now()) / 60000)
+  );
   return new TRPCError({
     code: "TOO_MANY_REQUESTS",
     message: `Acesso temporariamente bloqueado por tentativas inválidas. Tente novamente em ${minutes} minuto(s).`,
@@ -77,10 +81,15 @@ export async function resolveUserScope(userId: number): Promise<{
   role: RoleName;
   parishId: number | null;
   responsibleId: number | null;
+  attendanceValidator?: boolean;
 }> {
   const db = await getDbOrThrow();
 
-  const [userRow] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+  const [userRow] = await db
+    .select()
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
   if (!userRow || userRow.status !== "ACTIVE") throw invalidCredentials();
 
   if (userRow.isPlatformAdmin) {
@@ -92,25 +101,37 @@ export async function resolveUserScope(userId: number): Promise<{
       parishId: parishMembers.parishId,
       role: parishMembers.role,
       parishStatus: parishes.status,
+      settings: parishes.settings,
     })
     .from(parishMembers)
     .innerJoin(parishes, eq(parishes.id, parishMembers.parishId))
-    .where(and(eq(parishMembers.userId, userId), eq(parishMembers.status, "ACTIVE")));
+    .where(
+      and(eq(parishMembers.userId, userId), eq(parishMembers.status, "ACTIVE"))
+    );
 
   const active = memberships.filter(m => m.parishStatus === "ACTIVE");
   if (active.length === 0) {
     throw new TRPCError({
       code: "FORBIDDEN",
-      message: "Sua conta não está vinculada a nenhuma paróquia ativa. Procure a coordenação.",
+      message:
+        "Sua conta não está vinculada a nenhuma paróquia ativa. Procure a coordenação.",
     });
   }
 
-  const priority: RoleName[] = ["PARISH_ADMIN", "COORDINATOR", "PRIEST", "RESPONSIBLE"];
+  const priority: RoleName[] = [
+    "PARISH_ADMIN",
+    "COORDINATOR",
+    "PRIEST",
+    "RESPONSIBLE",
+  ];
   const chosen =
-    priority.map(role => active.find(m => m.role === role)).find(Boolean) ?? active[0]!;
+    priority.map(role => active.find(m => m.role === role)).find(Boolean) ??
+    active[0]!;
 
   let responsibleId: number | null = null;
-  if (active.some(m => m.parishId === chosen.parishId && m.role === "RESPONSIBLE")) {
+  if (
+    active.some(m => m.parishId === chosen.parishId && m.role === "RESPONSIBLE")
+  ) {
     const [responsibleRow] = await db
       .select({ id: responsibles.id })
       .from(responsibles)
@@ -118,14 +139,19 @@ export async function resolveUserScope(userId: number): Promise<{
         and(
           eq(responsibles.userId, userId),
           eq(responsibles.parishId, chosen.parishId),
-          eq(responsibles.status, "ACTIVE"),
-        ),
+          eq(responsibles.status, "ACTIVE")
+        )
       )
       .limit(1);
     responsibleId = responsibleRow?.id ?? null;
   }
 
-  return { role: chosen.role as RoleName, parishId: chosen.parishId, responsibleId };
+  return {
+    role: chosen.role as RoleName,
+    parishId: chosen.parishId,
+    responsibleId,
+    attendanceValidator: hasAttendanceAccess(chosen.settings, userId),
+  };
 }
 
 /** Cria uma sessão persistida e devolve o token opaco. */
@@ -187,7 +213,9 @@ export async function revokeUserSessions(userId: number): Promise<void> {
  * Resolve o ator autenticado a partir do token de sessão.
  * Retorna null quando o token é inválido, expirado ou revogado.
  */
-export async function resolveActorFromToken(token: string): Promise<Actor | null> {
+export async function resolveActorFromToken(
+  token: string
+): Promise<Actor | null> {
   const db = await getDbOrThrow();
   const now = new Date();
 
@@ -198,8 +226,8 @@ export async function resolveActorFromToken(token: string): Promise<Actor | null
       and(
         eq(sessions.tokenHash, hashToken(token)),
         isNull(sessions.revokedAt),
-        gt(sessions.expiresAt, now),
-      ),
+        gt(sessions.expiresAt, now)
+      )
     )
     .limit(1);
 
@@ -240,10 +268,19 @@ export async function resolveActorFromToken(token: string): Promise<Actor | null
   }
 
   if (!session.userId) return null;
-  const [user] = await db.select().from(users).where(eq(users.id, session.userId)).limit(1);
+  const [user] = await db
+    .select()
+    .from(users)
+    .where(eq(users.id, session.userId))
+    .limit(1);
   if (!user || user.status !== "ACTIVE") return null;
 
-  let scope: { role: RoleName; parishId: number | null; responsibleId: number | null };
+  let scope: {
+    role: RoleName;
+    parishId: number | null;
+    responsibleId: number | null;
+    attendanceValidator?: boolean;
+  };
   try {
     scope = await resolveUserScope(user.id);
   } catch {
@@ -256,6 +293,7 @@ export async function resolveActorFromToken(token: string): Promise<Actor | null
     parishId: scope.parishId,
     role: scope.role,
     responsibleId: scope.responsibleId,
+    attendanceValidator: scope.attendanceValidator,
     sessionId: session.id,
   };
 }
@@ -264,12 +302,16 @@ export async function resolveActorFromToken(token: string): Promise<Actor | null
 export async function loginWithPassword(
   email: string,
   password: string,
-  meta?: LoginMeta,
+  meta?: LoginMeta
 ): Promise<LoginResult> {
   const db = await getDbOrThrow();
   const normalizedEmail = email.trim().toLowerCase();
 
-  const [user] = await db.select().from(users).where(eq(users.email, normalizedEmail)).limit(1);
+  const [user] = await db
+    .select()
+    .from(users)
+    .where(eq(users.email, normalizedEmail))
+    .limit(1);
 
   if (!user || !user.passwordHash) {
     throw invalidCredentials();
@@ -305,7 +347,11 @@ export async function loginWithPassword(
 
   await db
     .update(users)
-    .set({ failedLoginAttempts: 0, lockedUntil: null, lastSignedIn: new Date() })
+    .set({
+      failedLoginAttempts: 0,
+      lockedUntil: null,
+      lastSignedIn: new Date(),
+    })
     .where(eq(users.id, user.id));
 
   const { token, expiresAt } = await createSession({
@@ -331,7 +377,7 @@ export async function loginWithPassword(
 export async function loginWithAccessId(
   accessId: string,
   pin: string,
-  meta?: LoginMeta,
+  meta?: LoginMeta
 ): Promise<LoginResult> {
   const db = await getDbOrThrow();
   const normalizedAccessId = accessId.trim().toUpperCase();
@@ -371,7 +417,11 @@ export async function loginWithAccessId(
     access.lockedUntil = null;
   }
 
-  if (parishStatus !== "ACTIVE" || access.status !== "ACTIVE" || server.status === "INACTIVE") {
+  if (
+    parishStatus !== "ACTIVE" ||
+    access.status !== "ACTIVE" ||
+    server.status === "INACTIVE"
+  ) {
     throw accessUnavailable();
   }
 
@@ -383,7 +433,9 @@ export async function loginWithAccessId(
       .update(serverAccess)
       .set({
         failedAttempts: shouldLock ? 0 : attempts,
-        lockedUntil: shouldLock ? new Date(Date.now() + SECURITY.pinLockMinutes * 60 * 1000) : null,
+        lockedUntil: shouldLock
+          ? new Date(Date.now() + SECURITY.pinLockMinutes * 60 * 1000)
+          : null,
         // O status permanece ACTIVE: o bloqueio é puramente temporal e expira
         // por `lockedUntil`, evitando bloqueio permanente por engano da criança.
         status: access.status,
@@ -425,8 +477,8 @@ export async function findActiveUserByEmail(email: string) {
     .where(
       and(
         eq(users.email, email.trim().toLowerCase()),
-        or(eq(users.status, "ACTIVE"), eq(users.status, "INACTIVE")),
-      ),
+        or(eq(users.status, "ACTIVE"), eq(users.status, "INACTIVE"))
+      )
     )
     .limit(1);
   return user ?? null;

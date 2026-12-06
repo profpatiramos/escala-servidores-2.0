@@ -2,7 +2,7 @@ import { InstallAppProvider } from "@/components/InstallApp";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
-import { Redirect, Route, Switch } from "wouter";
+import { Redirect, Route, Switch, useLocation } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { SessionProvider, useSession } from "./contexts/SessionContext";
@@ -37,7 +37,8 @@ import { Loader2 } from "lucide-react";
  * jogaria o usuário para o login antes de a sessão chegar.
  */
 function Protected({ children }: { children: React.ReactNode }) {
-  const { isLoading, isAuthenticated } = useSession();
+  const { isLoading, isAuthenticated, session, isManager } = useSession();
+  const [location] = useLocation();
 
   if (isLoading) {
     return (
@@ -48,6 +49,34 @@ function Protected({ children }: { children: React.ReactNode }) {
   }
 
   if (!isAuthenticated) return <Redirect to="/acesso" />;
+
+  if (
+    session?.attendanceValidator &&
+    !isManager &&
+    !session.responsibleId &&
+    !["/participacoes", "/notificacoes", "/trocar-senha"].includes(location)
+  )
+    return <Redirect to="/participacoes" />;
+
+  if (
+    session?.attendanceValidator &&
+    session.role === "RESPONSIBLE" &&
+    !isManager &&
+    ![
+      "/participacoes",
+      "/notificacoes",
+      "/trocar-senha",
+      "/painel",
+      "/disponibilidade",
+      "/reconhecimento",
+      "/eventos",
+    ].some(
+      path =>
+        location === path ||
+        (path === "/eventos" && location.startsWith("/eventos/"))
+    )
+  )
+    return <Redirect to="/participacoes" />;
 
   return <AppLayout>{children}</AppLayout>;
 }
@@ -197,7 +226,9 @@ function App() {
         <TooltipProvider>
           <SessionProvider>
             <Toaster />
-            <InstallAppProvider><Router /></InstallAppProvider>
+            <InstallAppProvider>
+              <Router />
+            </InstallAppProvider>
           </SessionProvider>
         </TooltipProvider>
       </ThemeProvider>

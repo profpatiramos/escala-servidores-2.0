@@ -12,7 +12,12 @@ import {
   PARISH_STATUS,
   SECURITY,
 } from "@shared/domain";
-import { and, count, eq } from "drizzle-orm";
+import { and, count, eq, sql } from "drizzle-orm";
+import { hasAttendanceAccess } from "../../shared/attendanceAccess";
+import {
+  setParishAccountAccess,
+  removeParishMembership,
+} from "../services/parishAccountAccess";
 import { z } from "zod";
 
 import {
@@ -331,19 +336,11 @@ export const parishesRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const db = await getDbOrThrow();
-      const [parish] = await db
-        .select({ settings: parishes.settings })
-        .from(parishes)
-        .where(eq(parishes.id, ctx.parishId))
-        .limit(1);
-
-      const current =
-        (parish?.settings as Record<string, unknown> | null) ?? {};
-      const merged = { ...current, ...input };
-
       await db
         .update(parishes)
-        .set({ settings: merged })
+        .set({
+          settings: sql`(COALESCE(${parishes.settings}::jsonb,'{}'::jsonb) || ${JSON.stringify(input)}::jsonb)::json`,
+        })
         .where(eq(parishes.id, ctx.parishId));
 
       await recordAudit(ctx.actor, {
@@ -360,7 +357,7 @@ export const parishesRouter = router({
   /** Lista os membros da paróquia com seus papéis. */
   members: parishAdminProcedure.query(async ({ ctx }) => {
     const db = await getDbOrThrow();
-    return db
+    const rows = await db
       .select({
         membershipId: parishMembers.id,
         userId: users.id,
@@ -376,7 +373,42 @@ export const parishesRouter = router({
       .innerJoin(users, eq(users.id, parishMembers.userId))
       .where(eq(parishMembers.parishId, ctx.parishId))
       .orderBy(users.name);
+    const [parish] = await db
+      .select({ settings: parishes.settings })
+      .from(parishes)
+      .where(eq(parishes.id, ctx.parishId))
+      .limit(1);
+    return rows.map(member => ({
+      ...member,
+      attendanceValidator: hasAttendanceAccess(parish?.settings, member.userId),
+    }));
   }),
+  setAccountAccess: parishAdminProcedure
+    .input(
+      z.object({
+        userId: z.number().int().positive(),
+        mode: z.enum([
+          "PARISH_ADMIN",
+          "COORDINATOR",
+          "ATTENDANCE",
+          "RESPONSIBLE",
+        ]),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const result = await setParishAccountAccess({
+        ...input,
+        parishId: ctx.parishId,
+      });
+      await recordAudit(ctx.actor, {
+        action: "PARISH_UPDATED",
+        entityType: "parish_member",
+        entityId: input.userId,
+        metadata: { accessMode: input.mode },
+        ...requestMeta(ctx),
+      });
+      return result;
+    }),
 
   /** Cria ou vincula um membro à paróquia com o papel informado. */
   addMember: parishAdminProcedure
@@ -468,44 +500,10 @@ export const parishesRouter = router({
   removeMember: parishAdminProcedure
     .input(z.object({ membershipId: z.number().int().positive() }))
     .mutation(async ({ ctx, input }) => {
-      const db = await getDbOrThrow();
-
-      const [membership] = await db
-        .select()
-        .from(parishMembers)
-        .where(
-          and(
-            eq(parishMembers.id, input.membershipId),
-            eq(parishMembers.parishId, ctx.parishId)
-          )
-        )
-        .limit(1);
-
-      if (!membership) throw notFound("Vínculo");
-
-      // Impede a paróquia de ficar sem nenhum administrador ativo.
-      if (membership.role === "PARISH_ADMIN") {
-        const [{ total } = { total: 0 }] = await db
-          .select({ total: count() })
-          .from(parishMembers)
-          .where(
-            and(
-              eq(parishMembers.parishId, ctx.parishId),
-              eq(parishMembers.role, "PARISH_ADMIN"),
-              eq(parishMembers.status, "ACTIVE")
-            )
-          );
-        if (Number(total) <= 1) {
-          throw badRequest(
-            "A paróquia precisa manter pelo menos um administrador ativo."
-          );
-        }
-      }
-
-      await db
-        .update(parishMembers)
-        .set({ status: "INACTIVE" })
-        .where(eq(parishMembers.id, membership.id));
+      const membership = await removeParishMembership({
+        parishId: ctx.parishId,
+        membershipId: input.membershipId,
+      });
 
       // Encerra as sessões ativas do membro removido.
       const { revokeUserSessions } = await import("../auth/service");

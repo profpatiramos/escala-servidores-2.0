@@ -17,6 +17,7 @@ export type UserActor = {
   role: RoleName;
   /** Identificador do registro de responsável, quando o papel é RESPONSIBLE. */
   responsibleId: number | null;
+  attendanceValidator?: boolean;
   sessionId: number;
 };
 
@@ -55,13 +56,18 @@ export function toActorIdentity(actor: Actor): ActorIdentity {
     actorUserId: actor.user.id,
     actorServerId: null,
     actorRole: actor.role,
-    actorLabel: actor.user.name ?? actor.user.email ?? `Usuário ${actor.user.id}`,
+    actorLabel:
+      actor.user.name ?? actor.user.email ?? `Usuário ${actor.user.id}`,
     parishId: actor.parishId,
   };
 }
 
 /** Papéis com poder de gestão operacional dentro da paróquia. */
-export const MANAGEMENT_ROLES: RoleName[] = ["SUPER_ADMIN", "PARISH_ADMIN", "COORDINATOR"];
+export const MANAGEMENT_ROLES: RoleName[] = [
+  "SUPER_ADMIN",
+  "PARISH_ADMIN",
+  "COORDINATOR",
+];
 
 /** Verifica se o ator possui um dos papéis informados. */
 export function hasRole(actor: Actor, roles: readonly RoleName[]): boolean {

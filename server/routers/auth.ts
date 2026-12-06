@@ -40,11 +40,20 @@ import {
 } from "../auth/service";
 import { getDbOrThrow } from "../db";
 import { recordAnonymousAudit, recordAudit } from "../services/audit";
-import { authedProcedure, badRequest, publicProcedure, requestMeta, router } from "../trpc";
+import {
+  authedProcedure,
+  badRequest,
+  publicProcedure,
+  requestMeta,
+  router,
+} from "../trpc";
 import { getSessionCookieOptions } from "../_core/cookies";
 
 /** Opções do cookie de sessão, incluindo validade. */
-function sessionCookieOptions(req: Parameters<typeof getSessionCookieOptions>[0], expiresAt: Date) {
+function sessionCookieOptions(
+  req: Parameters<typeof getSessionCookieOptions>[0],
+  expiresAt: Date
+) {
   return {
     ...getSessionCookieOptions(req),
     expires: expiresAt,
@@ -98,6 +107,7 @@ export const authRouter = router({
       serverId: null,
       userId: ctx.actor.user.id,
       responsibleId: ctx.actor.responsibleId,
+      attendanceValidator: ctx.actor.attendanceValidator ?? false,
       email: ctx.actor.user.email,
       mustChangePassword: ctx.actor.user.mustChangePassword,
       pinResetRequested: false,
@@ -110,13 +120,21 @@ export const authRouter = router({
       z.object({
         email: z.string().trim().email("Informe um e-mail válido."),
         password: z.string().min(1, "Informe a senha."),
-      }),
+      })
     )
     .mutation(async ({ ctx, input }) => {
       const meta = requestMeta(ctx);
       try {
-        const result = await loginWithPassword(input.email, input.password, meta);
-        ctx.res.cookie(SESSION_COOKIE, result.token, sessionCookieOptions(ctx.req, result.expiresAt));
+        const result = await loginWithPassword(
+          input.email,
+          input.password,
+          meta
+        );
+        ctx.res.cookie(
+          SESSION_COOKIE,
+          result.token,
+          sessionCookieOptions(ctx.req, result.expiresAt)
+        );
 
         await recordAnonymousAudit({
           action: "LOGIN_SUCCESS",
@@ -151,20 +169,27 @@ export const authRouter = router({
       z.object({
         accessId: z.string().trim().min(4, "Informe o ID de acesso."),
         pin: z.string().min(1, "Informe o PIN."),
-      }),
+      })
     )
     .mutation(async ({ ctx, input }) => {
       const meta = requestMeta(ctx);
       try {
         const result = await loginWithAccessId(input.accessId, input.pin, meta);
-        ctx.res.cookie(SESSION_COOKIE, result.token, sessionCookieOptions(ctx.req, result.expiresAt));
+        ctx.res.cookie(
+          SESSION_COOKIE,
+          result.token,
+          sessionCookieOptions(ctx.req, result.expiresAt)
+        );
 
         await recordAnonymousAudit({
           action: "LOGIN_SUCCESS",
           entityType: "server_access",
           parishId: result.parishId,
           actorLabel: result.displayName,
-          metadata: { method: "ACCESS_ID", accessId: input.accessId.toUpperCase() },
+          metadata: {
+            method: "ACCESS_ID",
+            accessId: input.accessId.toUpperCase(),
+          },
           ...meta,
         });
 
@@ -179,7 +204,10 @@ export const authRouter = router({
           action: "LOGIN_FAILED",
           entityType: "server_access",
           result: "FAILURE",
-          metadata: { method: "ACCESS_ID", accessId: input.accessId.toUpperCase() },
+          metadata: {
+            method: "ACCESS_ID",
+            accessId: input.accessId.toUpperCase(),
+          },
           ...meta,
         });
         throw error;
@@ -214,23 +242,35 @@ export const authRouter = router({
       z.object({
         currentPassword: z.string().min(1, "Informe a senha atual."),
         newPassword: z.string().min(SECURITY.minPasswordLength),
-      }),
+      })
     )
     .mutation(async ({ ctx, input }) => {
       if (ctx.actor.type !== "USER") {
         throw badRequest("Este acesso usa PIN. Utilize a troca de PIN.");
       }
 
-      const strength = validatePasswordStrength(input.newPassword, SECURITY.minPasswordLength);
+      const strength = validatePasswordStrength(
+        input.newPassword,
+        SECURITY.minPasswordLength
+      );
       if (!strength.valid) throw badRequest(strength.message!);
 
       const db = await getDbOrThrow();
-      const [user] = await db.select().from(users).where(eq(users.id, ctx.actor.user.id)).limit(1);
+      const [user] = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, ctx.actor.user.id))
+        .limit(1);
       if (!user?.passwordHash) {
-        throw badRequest("Esta conta não usa senha. Utilize o acesso pelo Manus.");
+        throw badRequest(
+          "Esta conta não usa senha. Utilize o acesso pelo Manus."
+        );
       }
 
-      const valid = await verifySecret(input.currentPassword, user.passwordHash);
+      const valid = await verifySecret(
+        input.currentPassword,
+        user.passwordHash
+      );
       if (!valid) throw badRequest("A senha atual não confere.");
 
       await db
@@ -264,7 +304,9 @@ export const authRouter = router({
    * canal foi usado.
    */
   requestPasswordReset: publicProcedure
-    .input(z.object({ email: z.string().trim().email("Informe um e-mail válido.") }))
+    .input(
+      z.object({ email: z.string().trim().email("Informe um e-mail válido.") })
+    )
     .mutation(async ({ ctx, input }) => {
       const user = await findActiveUserByEmail(input.email);
       const meta = requestMeta(ctx);
@@ -275,7 +317,8 @@ export const authRouter = router({
 
         // A entrega ocorre antes da persistência do estado final, para que o
         // canal efetivamente utilizado fique registrado de forma fiel.
-        const { deliverPasswordResetToken } = await import("../services/passwordDelivery");
+        const { deliverPasswordResetToken } =
+          await import("../services/passwordDelivery");
         const delivery = await deliverPasswordResetToken({
           email: user.email!,
           name: user.name,
@@ -317,10 +360,13 @@ export const authRouter = router({
       z.object({
         token: z.string().min(10, "Código inválido."),
         newPassword: z.string().min(SECURITY.minPasswordLength),
-      }),
+      })
     )
     .mutation(async ({ ctx, input }) => {
-      const strength = validatePasswordStrength(input.newPassword, SECURITY.minPasswordLength);
+      const strength = validatePasswordStrength(
+        input.newPassword,
+        SECURITY.minPasswordLength
+      );
       if (!strength.valid) throw badRequest(strength.message!);
 
       const db = await getDbOrThrow();
@@ -330,8 +376,8 @@ export const authRouter = router({
         .where(
           and(
             eq(passwordResetTokens.tokenHash, hashToken(input.token)),
-            isNull(passwordResetTokens.usedAt),
-          ),
+            isNull(passwordResetTokens.usedAt)
+          )
         )
         .limit(1);
 
@@ -381,16 +427,23 @@ export const authRouter = router({
     .input(
       z.object({
         accessId: z.string().trim().min(4, "Informe o ID de acesso."),
-        activationCode: z.string().trim().min(6, "Informe o código de ativação."),
+        activationCode: z
+          .string()
+          .trim()
+          .min(6, "Informe o código de ativação."),
         newPin: z.string(),
-      }),
+      })
     )
     .mutation(async ({ ctx, input }) => {
       if (!isValidPinFormat(input.newPin, SECURITY.pinLength)) {
-        throw badRequest(`O PIN precisa ter exatamente ${SECURITY.pinLength} dígitos numéricos.`);
+        throw badRequest(
+          `O PIN precisa ter exatamente ${SECURITY.pinLength} dígitos numéricos.`
+        );
       }
       if (isWeakPin(input.newPin)) {
-        throw badRequest("Escolha um PIN menos previsível, sem dígitos repetidos ou em sequência.");
+        throw badRequest(
+          "Escolha um PIN menos previsível, sem dígitos repetidos ou em sequência."
+        );
       }
 
       const db = await getDbOrThrow();
@@ -404,7 +457,7 @@ export const authRouter = router({
       // Mensagem única para qualquer falha, evitando revelar se o ID existe.
       const activationFailed = () =>
         badRequest(
-          "Não foi possível ativar este acesso. Confira o ID e o código, ou solicite um novo código à coordenação.",
+          "Não foi possível ativar este acesso. Confira o ID e o código, ou solicite um novo código à coordenação."
         );
 
       if (!row) throw activationFailed();
@@ -415,14 +468,18 @@ export const authRouter = router({
         .from(accessActivationCodes)
         .where(
           and(
-            eq(accessActivationCodes.codeHash, hashToken(input.activationCode.trim().toUpperCase())),
+            eq(
+              accessActivationCodes.codeHash,
+              hashToken(input.activationCode.trim().toUpperCase())
+            ),
             eq(accessActivationCodes.serverId, row.server.id),
-            isNull(accessActivationCodes.usedAt),
-          ),
+            isNull(accessActivationCodes.usedAt)
+          )
         )
         .limit(1);
 
-      if (!code || code.expiresAt.getTime() < Date.now()) throw activationFailed();
+      if (!code || code.expiresAt.getTime() < Date.now())
+        throw activationFailed();
 
       const isFirstActivation = code.purpose === "ACTIVATION";
 
@@ -450,7 +507,10 @@ export const authRouter = router({
         entityId: row.access.id,
         parishId: row.access.parishId,
         actorLabel: row.server.name,
-        metadata: { accessId: row.access.accessId, firstActivation: isFirstActivation },
+        metadata: {
+          accessId: row.access.accessId,
+          firstActivation: isFirstActivation,
+        },
         ...requestMeta(ctx),
       });
 
@@ -463,17 +523,21 @@ export const authRouter = router({
       z.object({
         currentPin: z.string().min(1, "Informe o PIN atual."),
         newPin: z.string(),
-      }),
+      })
     )
     .mutation(async ({ ctx, input }) => {
       if (ctx.actor.type !== "SERVER") {
         throw badRequest("Apenas o acesso por ID e PIN pode trocar o PIN.");
       }
       if (!isValidPinFormat(input.newPin, SECURITY.pinLength)) {
-        throw badRequest(`O PIN precisa ter exatamente ${SECURITY.pinLength} dígitos numéricos.`);
+        throw badRequest(
+          `O PIN precisa ter exatamente ${SECURITY.pinLength} dígitos numéricos.`
+        );
       }
       if (isWeakPin(input.newPin)) {
-        throw badRequest("Escolha um PIN menos previsível, sem dígitos repetidos ou em sequência.");
+        throw badRequest(
+          "Escolha um PIN menos previsível, sem dígitos repetidos ou em sequência."
+        );
       }
 
       const db = await getDbOrThrow();
@@ -514,7 +578,9 @@ export const authRouter = router({
    * O responsável só pode agir sobre servidores vinculados a ele.
    */
   resetDependentPin: authedProcedure
-    .input(z.object({ serverId: z.number().int().positive(), newPin: z.string() }))
+    .input(
+      z.object({ serverId: z.number().int().positive(), newPin: z.string() })
+    )
     .mutation(async ({ ctx, input }) => {
       if (ctx.actor.type !== "USER" || ctx.actor.role !== "RESPONSIBLE") {
         throw badRequest("Ação disponível apenas para responsáveis.");
@@ -523,10 +589,14 @@ export const authRouter = router({
         throw badRequest("Cadastro de responsável não localizado.");
       }
       if (!isValidPinFormat(input.newPin, SECURITY.pinLength)) {
-        throw badRequest(`O PIN precisa ter exatamente ${SECURITY.pinLength} dígitos numéricos.`);
+        throw badRequest(
+          `O PIN precisa ter exatamente ${SECURITY.pinLength} dígitos numéricos.`
+        );
       }
       if (isWeakPin(input.newPin)) {
-        throw badRequest("Escolha um PIN menos previsível, sem dígitos repetidos ou em sequência.");
+        throw badRequest(
+          "Escolha um PIN menos previsível, sem dígitos repetidos ou em sequência."
+        );
       }
 
       const db = await getDbOrThrow();
@@ -538,8 +608,8 @@ export const authRouter = router({
             eq(familyLinks.responsibleId, ctx.actor.responsibleId),
             eq(familyLinks.serverId, input.serverId),
             eq(familyLinks.parishId, ctx.actor.parishId),
-            eq(familyLinks.status, "ACTIVE"),
-          ),
+            eq(familyLinks.status, "ACTIVE")
+          )
         )
         .limit(1);
 
@@ -551,12 +621,13 @@ export const authRouter = router({
         .where(
           and(
             eq(serverAccess.serverId, input.serverId),
-            eq(serverAccess.parishId, ctx.actor.parishId),
-          ),
+            eq(serverAccess.parishId, ctx.actor.parishId)
+          )
         )
         .limit(1);
 
-      if (!access) throw badRequest("Este servidor ainda não possui acesso criado.");
+      if (!access)
+        throw badRequest("Este servidor ainda não possui acesso criado.");
 
       await db
         .update(serverAccess)

@@ -102,6 +102,20 @@ export const coordinatorProcedure = roleProcedure(
   "COORDINATOR"
 );
 
+/** Narrow attendance capability; does not enter coordinatorProcedure. */
+export const attendanceProcedure = parishProcedure.use(({ ctx, next }) => {
+  if (
+    !MANAGEMENT_ROLES.includes(ctx.actor.role) &&
+    !(ctx.actor.type === "USER" && ctx.actor.attendanceValidator)
+  ) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Você não tem permissão para validar presenças.",
+    });
+  }
+  return next({ ctx });
+});
+
 /** Procedure exclusiva do administrador da paróquia. */
 export const parishAdminProcedure = roleProcedure(
   "SUPER_ADMIN",
@@ -120,19 +134,22 @@ export const platformAdminProcedure = authedProcedure.use(({ ctx, next }) => {
 });
 
 /** Procedure para o responsável autenticado. */
-export const responsibleProcedure = roleProcedure("RESPONSIBLE", "COORDINATOR", "PARISH_ADMIN", "PRIEST").use(
-  ({ ctx, next }) => {
-    const actor = ctx.actor as UserActor;
-    if (!actor.responsibleId) {
-      throw new TRPCError({
-        code: "FORBIDDEN",
-        message:
-          "Seu cadastro de responsável não foi localizado. Procure a coordenação.",
-      });
-    }
-    return next({ ctx: { ...ctx, actor, responsibleId: actor.responsibleId } });
+export const responsibleProcedure = roleProcedure(
+  "RESPONSIBLE",
+  "COORDINATOR",
+  "PARISH_ADMIN",
+  "PRIEST"
+).use(({ ctx, next }) => {
+  const actor = ctx.actor as UserActor;
+  if (!actor.responsibleId) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message:
+        "Seu cadastro de responsável não foi localizado. Procure a coordenação.",
+    });
   }
-);
+  return next({ ctx: { ...ctx, actor, responsibleId: actor.responsibleId } });
+});
 
 /** Procedure para o servidor autenticado por ID e PIN. */
 export const serverProcedure = roleProcedure("SERVER").use(({ ctx, next }) => {

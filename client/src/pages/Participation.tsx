@@ -1,4 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSession } from "@/contexts/SessionContext";
+import { attendanceValidationOpen } from "@shared/attendanceAccess";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
 import { trpc } from "@/lib/trpc";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -12,18 +22,41 @@ import {
   formatTime,
 } from "@/lib/format";
 import SubstitutionBoard from "@/components/SubstitutionBoard";
-const dateOffset = (days: number) => {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
 export default function Participation() {
+  const { isManager } = useSession();
   const utils = trpc.useUtils();
   const [selected, setSelected] = useState("");
   const [reason, setReason] = useState("");
-  const celebrations = trpc.schedules.celebrations.list.useQuery({
-    from: dateOffset(-30),
-    to: dateOffset(90),
+  const celebrations = trpc.participation.attendanceCelebrations.useQuery();
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const [extraOpen, setExtraOpen] = useState(false);
+  const [extraServer, setExtraServer] = useState("");
+  const [extraRole, setExtraRole] = useState("0");
+  const [extraReason, setExtraReason] = useState("");
+  const options = trpc.participation.extraOptions.useQuery(undefined, {
+    enabled: extraOpen,
+  });
+  const registerExtra = trpc.participation.registerExtra.useMutation({
+    onSuccess: result => {
+      void utils.participation.report.invalidate();
+      void utils.participation.extras.invalidate();
+      void utils.gamification.invalidate();
+      setExtraOpen(false);
+      setExtraServer("");
+      setExtraRole("0");
+      setExtraReason("");
+      if (!result.points.granted && result.points.reason === "ERROR")
+        toast.error(
+          "Participação salva, mas os pontos falharam. Use Reprocessar pontuação na lista."
+        );
+      else
+        toast.success("Participação extra registrada e pontuação processada.");
+    },
+    onError: error => toast.error(errorMessage(error)),
   });
   const report = trpc.participation.report.useQuery(
     { celebrationId: Number(selected) || 1 },
@@ -88,14 +121,23 @@ export default function Participation() {
             onChange={e => setSelected(e.target.value)}
           >
             <option value="">Selecione uma celebração publicada</option>
-            {celebrations.data
-              ?.filter(c => c.scheduleStatus === "PUBLISHED")
-              .map(c => (
-                <option key={c.id} value={c.id}>
-                  {formatDate(c.date)} · {formatTime(c.startTime)} · {c.title}
-                </option>
-              ))}
+            {celebrations.data?.map(c => (
+              <option key={c.id} value={c.id}>
+                {formatDate(c.date)} · {formatTime(c.startTime)} · {c.title}
+              </option>
+            ))}
           </select>
+          <p className="text-xs text-muted-foreground">
+            A validação libera 15 minutos antes do início. Check-in não é
+            obrigatório para a conferência da coordenação.
+          </p>
+          <Button
+            variant="outline"
+            disabled={!selected}
+            onClick={() => setExtraOpen(true)}
+          >
+            Registrar servidor fora da escala
+          </Button>
           {(celebrations.isError || report.isError) && (
             <p role="alert">Não foi possível carregar os registros.</p>
           )}
@@ -135,7 +177,7 @@ export default function Participation() {
                 size="sm"
                 disabled={
                   validate.isPending ||
-                  Date.now() < row.start ||
+                  !attendanceValidationOpen(row.start, now) ||
                   row.status === "DECLINED"
                 }
                 onClick={() =>
@@ -155,7 +197,7 @@ export default function Participation() {
           )}
         </CardContent>
       </Card>
-      <SubstitutionBoard />
+      {isManager && <SubstitutionBoard />}
       <Card>
         <CardHeader>
           <CardTitle className="text-base">
@@ -222,6 +264,97 @@ export default function Participation() {
           )}
         </CardContent>
       </Card>
+      <Dialog
+        open={extraOpen}
+        onOpenChange={open => {
+          if (!registerExtra.isPending) setExtraOpen(open);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Registrar servidor fora da escala</DialogTitle>
+            <DialogDescription>
+              {celebrations.data?.find(c => String(c.id) === selected)?.title}.
+              Confirme que o servidor compareceu para servir. A ação registra a
+              presença e processa os pontos uma única vez.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <Label htmlFor="direct-extra-server">Servidor</Label>
+            <select
+              id="direct-extra-server"
+              className="w-full rounded border bg-background p-2"
+              value={extraServer}
+              onChange={event => setExtraServer(event.target.value)}
+            >
+              <option value="">Selecione um servidor ativo</option>
+              {options.data?.servers.map(server => (
+                <option key={server.id} value={server.id}>
+                  {server.name}
+                </option>
+              ))}
+            </select>
+            <Label htmlFor="direct-extra-role">Função</Label>
+            <select
+              id="direct-extra-role"
+              className="w-full rounded border bg-background p-2"
+              value={extraRole}
+              onChange={event => setExtraRole(event.target.value)}
+            >
+              <option value="0">Não definida</option>
+              {options.data?.roles.map(role => (
+                <option key={role.id} value={role.id}>
+                  {role.name}
+                </option>
+              ))}
+            </select>
+            <Label htmlFor="direct-extra-reason">
+              Observação da conferência
+            </Label>
+            <Input
+              id="direct-extra-reason"
+              maxLength={500}
+              value={extraReason}
+              onChange={event => setExtraReason(event.target.value)}
+              placeholder="Informe como a participação foi conferida"
+            />
+            {options.isLoading && <p>Carregando servidores e funções…</p>}
+            {options.isError && (
+              <p role="alert">Não foi possível carregar as opções.</p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={registerExtra.isPending}
+              onClick={() => setExtraOpen(false)}
+            >
+              Voltar
+            </Button>
+            <Button
+              disabled={
+                registerExtra.isPending ||
+                !selected ||
+                !extraServer ||
+                extraReason.trim().length < 3 ||
+                !options.data
+              }
+              onClick={() =>
+                registerExtra.mutate({
+                  celebrationId: Number(selected),
+                  serverId: Number(extraServer),
+                  parishRoleId: Number(extraRole),
+                  reason: extraReason.trim(),
+                })
+              }
+            >
+              {registerExtra.isPending
+                ? "Registrando…"
+                : "Confirmar presença e contabilizar pontos"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
