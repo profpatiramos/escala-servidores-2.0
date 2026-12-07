@@ -687,7 +687,7 @@ export default function MonthlySchedule() {
                                   setVacationEditServer(member.serverId)
                                 }
                               >
-                                Em férias · Desmarcar
+                                🌴 Em férias · Desmarcar
                               </button>
                             ) : (
                               "—"
@@ -943,7 +943,7 @@ export default function MonthlySchedule() {
         <CardContent className="space-y-3 p-5">
           <h2 className="font-semibold">Servidores em férias · {month}</h2>
           <p className="text-sm text-muted-foreground">
-            A coluna Observações indica “Em férias”. Ao gerar, ele não será
+            A coluna Observações indica “🌴 Em férias”. Ao gerar, ele não será
             escalado nas datas de férias. Esta marcação vale para o mês
             selecionado; para ajustar datas ou retirar um período, use{" "}
             <Link href="/disponibilidade" className="underline">
@@ -995,7 +995,7 @@ export default function MonthlySchedule() {
             </Button>
           )}
           <p className="text-sm text-muted-foreground">
-            A indicação “Em férias” aparece na coluna Observações da equipe e da
+            A indicação “🌴 Em férias” aparece na coluna Observações da equipe e da
             impressão.
           </p>
         </CardContent>

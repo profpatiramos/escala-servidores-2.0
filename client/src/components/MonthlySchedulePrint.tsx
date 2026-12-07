@@ -76,7 +76,7 @@ export default function MonthlySchedulePrint({
                   <td>{person.role === "Não definida" ? "—" : person.role}</td>
                 )}
                 <td>
-                  {[person.onVacation ? "Em férias" : null, person.observation]
+                  {[person.onVacation ? "🌴 Em férias" : null, person.observation]
                     .filter(Boolean)
                     .join(" · ") || "—"}
                 </td>
