@@ -44,6 +44,7 @@ import { trpc } from "@/lib/trpc";
 import CelebrationTeamBadge from "@/components/CelebrationTeamBadge";
 import { savedMonthlyTeam } from "@shared/monthlyTeams";
 import CelebrationNeeds from "@/components/CelebrationNeeds";
+import { VolunteerManagement } from "@/components/CelebrationVolunteers";
 
 type DraftAssignment = {
   serverId: number;
@@ -230,6 +231,15 @@ export default function CelebrationDetail() {
         celebrationId={celebrationId}
         needs={needs}
         assignedRoleIds={current.map(a => a.parishRoleId)}
+      />
+      <VolunteerManagement
+        celebrationId={celebrationId}
+        canOpen={
+          celebration.status === "SCHEDULED" &&
+          ["DRAFT", "PROPOSED", "UNDER_REVIEW", "PUBLISHED"].includes(
+            schedule?.status ?? ""
+          )
+        }
       />
 
       <Button

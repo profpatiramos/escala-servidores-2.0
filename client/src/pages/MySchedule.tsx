@@ -1,5 +1,6 @@
 import SubstitutionBoard from "@/components/SubstitutionBoard";
 import ExtraParticipation from "@/components/ExtraParticipation";
+import CelebrationVolunteers from "@/components/CelebrationVolunteers";
 import ServerPreferences from "@/components/ServerPreferences";
 /**
  * "Minha escala" — a tela que a criança e o servidor adulto usam.
@@ -283,6 +284,7 @@ export default function MySchedule() {
       </section>
 
       <SubstitutionBoard />
+      <CelebrationVolunteers />
       <ExtraParticipation />
       {session?.serverId && (
         <ServerPreferences key={session.serverId} serverId={session.serverId} />

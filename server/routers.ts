@@ -16,6 +16,7 @@ import { schedulesRouter } from "./routers/schedules";
 import { monthlyScheduleRouter } from "./routers/monthlySchedule";
 import { confirmationsRouter } from "./routers/confirmations";
 import { participationRouter } from "./routers/participation";
+import { celebrationVolunteersRouter } from "./routers/celebrationVolunteers";
 import { eventsRouter } from "./routers/events";
 import { gamificationRouter } from "./routers/gamification";
 import { aiRouter } from "./routers/ai";
@@ -59,6 +60,7 @@ export const appRouter = router({
   /** Confirmações, conflitos, substituições e presença. */
   confirmations: confirmationsRouter,
   participation: participationRouter,
+  celebrationVolunteers: celebrationVolunteersRouter,
 
   /** Eventos, tarefas, turnos e voluntariado. */
   events: eventsRouter,

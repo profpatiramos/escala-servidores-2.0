@@ -1,4 +1,5 @@
 import SubstitutionBoard from "@/components/SubstitutionBoard";
+import { VolunteerManagement } from "@/components/CelebrationVolunteers";
 /**
  * Painel por perfil.
  *
@@ -87,6 +88,7 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-8">
+      {isManager && <VolunteerManagement />}
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">
           Olá, {session.displayName.split(" ")[0]}
