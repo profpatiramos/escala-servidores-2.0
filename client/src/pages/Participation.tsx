@@ -2,6 +2,10 @@ import { useEffect, useState } from "react";
 import { useSession } from "@/contexts/SessionContext";
 import { attendanceValidationOpen } from "@shared/attendanceAccess";
 import {
+  ATTENDANCE_STATUS_LABELS,
+  type AttendanceStatus,
+} from "@shared/domain";
+import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -27,6 +31,12 @@ export default function Participation() {
   const utils = trpc.useUtils();
   const [selected, setSelected] = useState("");
   const [reason, setReason] = useState("");
+  const [absence, setAbsence] = useState<{
+    assignmentId: number;
+    name: string;
+    status: "JUSTIFIED_ABSENCE" | "UNJUSTIFIED_ABSENCE";
+  } | null>(null);
+  const [absenceReason, setAbsenceReason] = useState("");
   const celebrations = trpc.participation.attendanceCelebrations.useQuery();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -98,6 +108,24 @@ export default function Participation() {
       else toast.success("Solicitação analisada.");
     },
     onError: e => toast.error(errorMessage(e)),
+  });
+  const registerAbsence = trpc.participation.registerAbsence.useMutation({
+    onSuccess: result => {
+      void utils.participation.invalidate();
+      void utils.gamification.invalidate();
+      void utils.reports.invalidate();
+      setAbsence(null);
+      setAbsenceReason("");
+      if (!result.points.granted && result.points.reason === "ERROR")
+        toast.error(
+          "Falta salva, mas a pontuação falhou. Use Reprocessar pontuação para tentar novamente."
+        );
+      else
+        toast.success(
+          "Falta registrada. Pontuação conforme as regras da paróquia."
+        );
+    },
+    onError: error => toast.error(errorMessage(error)),
   });
   return (
     <div className="space-y-6">
@@ -171,14 +199,25 @@ export default function Participation() {
                 Presença:{" "}
                 {row.attendanceStatus === "PRESENT"
                   ? "validada pela coordenação"
-                  : "a conferir"}
+                  : (ATTENDANCE_STATUS_LABELS[
+                      row.attendanceStatus as AttendanceStatus
+                    ] ?? "a conferir")}
               </p>
+              {row.attendanceJustification && (
+                <p className="text-sm text-muted-foreground">
+                  Observação: {row.attendanceJustification}
+                </p>
+              )}
               <Button
                 size="sm"
                 disabled={
                   validate.isPending ||
                   !attendanceValidationOpen(row.start, now) ||
-                  row.status === "DECLINED"
+                  row.status === "DECLINED" ||
+                  (!!row.attendanceStatus &&
+                    !["PRESENT", "PENDING_REVIEW"].includes(
+                      row.attendanceStatus
+                    ))
                 }
                 onClick={() =>
                   validate.mutate({ assignmentId: row.assignmentId })
@@ -188,6 +227,59 @@ export default function Participation() {
                   ? "Reprocessar pontuação"
                   : "Validar presença e contabilizar pontos"}
               </Button>
+              {(!row.attendanceStatus ||
+                row.attendanceStatus === "PENDING_REVIEW") && (
+                <div className="space-y-2">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                    {(
+                      ["JUSTIFIED_ABSENCE", "UNJUSTIFIED_ABSENCE"] as const
+                    ).map(status => (
+                      <Button
+                        key={status}
+                        variant="outline"
+                        size="sm"
+                        disabled={now < row.end}
+                        onClick={() => {
+                          setAbsence({
+                            assignmentId: row.assignmentId,
+                            name: row.serverName,
+                            status,
+                          });
+                          setAbsenceReason("");
+                        }}
+                      >
+                        {status === "JUSTIFIED_ABSENCE"
+                          ? "Registrar falta justificada"
+                          : "Registrar falta não justificada"}
+                      </Button>
+                    ))}
+                  </div>
+                  {now < row.end && (
+                    <p className="text-xs text-muted-foreground">
+                      O registro de faltas libera após o término da celebração.
+                    </p>
+                  )}
+                </div>
+              )}
+              {(row.attendanceStatus === "JUSTIFIED_ABSENCE" ||
+                row.attendanceStatus === "UNJUSTIFIED_ABSENCE") && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={registerAbsence.isPending}
+                  onClick={() => {
+                    setAbsence({
+                      assignmentId: row.assignmentId,
+                      name: row.serverName,
+                      status: row.attendanceStatus as
+                        "JUSTIFIED_ABSENCE" | "UNJUSTIFIED_ABSENCE",
+                    });
+                    setAbsenceReason("");
+                  }}
+                >
+                  Reprocessar pontuação da falta
+                </Button>
+              )}
             </div>
           ))}
           {selected && report.data?.length === 0 && (
@@ -209,14 +301,23 @@ export default function Participation() {
           </p>
         </CardHeader>
         <CardContent className="space-y-3">
-          <Label htmlFor="extra-review-reason">Observação da análise</Label>
+          <Label htmlFor="extra-review-reason">
+            Observação da análise (obrigatória)
+          </Label>
           <Input
             id="extra-review-reason"
+            required
+            minLength={3}
+            aria-describedby="extra-review-help"
             maxLength={500}
             placeholder="Ex.: serviço conferido durante a celebração"
             value={reason}
             onChange={e => setReason(e.target.value)}
           />
+          <p id="extra-review-help" className="text-sm text-muted-foreground">
+            Escreva uma observação com pelo menos 3 caracteres para liberar os
+            botões abaixo. Exemplo: Presença conferida.
+          </p>
           {extras.isLoading ? (
             <p>Carregando solicitações…</p>
           ) : extras.isError ? (
@@ -232,8 +333,9 @@ export default function Participation() {
                 <p className="text-sm">
                   {formatDate(row.date)} · {row.title}
                 </p>
-                <div className="flex gap-2">
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                   <Button
+                    className="h-auto whitespace-normal py-2"
                     disabled={review.isPending || reason.trim().length < 3}
                     onClick={() =>
                       review.mutate({
@@ -247,6 +349,7 @@ export default function Participation() {
                   </Button>
                   <Button
                     variant="outline"
+                    className="h-auto whitespace-normal py-2"
                     disabled={review.isPending || reason.trim().length < 3}
                     onClick={() =>
                       review.mutate({
@@ -264,6 +367,66 @@ export default function Participation() {
           )}
         </CardContent>
       </Card>
+      <Dialog
+        open={!!absence}
+        onOpenChange={open => {
+          if (!open && !registerAbsence.isPending) setAbsence(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {absence?.status === "JUSTIFIED_ABSENCE"
+                ? "Registrar falta justificada"
+                : "Registrar falta não justificada"}
+            </DialogTitle>
+            <DialogDescription>
+              {absence?.name}. Confirme a ausência após conferir a participação.
+              A pontuação segue as regras da paróquia; penalidades só são
+              aplicadas se estiverem habilitadas.
+            </DialogDescription>
+          </DialogHeader>
+          <Label htmlFor="absence-reason">
+            Motivo ou observação (obrigatório)
+          </Label>
+          <Input
+            id="absence-reason"
+            value={absenceReason}
+            maxLength={500}
+            onChange={e => setAbsenceReason(e.target.value)}
+            aria-describedby="absence-help"
+          />
+          <p id="absence-help" className="text-sm text-muted-foreground">
+            Informe pelo menos 3 caracteres para confirmar.
+          </p>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={registerAbsence.isPending}
+              onClick={() => setAbsence(null)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              disabled={
+                registerAbsence.isPending || absenceReason.trim().length < 3
+              }
+              onClick={() => {
+                if (absence)
+                  registerAbsence.mutate({
+                    assignmentId: absence.assignmentId,
+                    status: absence.status,
+                    reason: absenceReason,
+                  });
+              }}
+            >
+              {registerAbsence.isPending
+                ? "Salvando…"
+                : "Confirmar registro de falta"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={extraOpen}
         onOpenChange={open => {

@@ -43,12 +43,18 @@ describe("horários de participação", () => {
 describe("regressões da revisão de participação", () => {
   beforeEach(() => vi.clearAllMocks());
   it("decodifica timestamps UTC crus antes de devolvê-los ao navegador", async () => {
-    mocks.db.mockResolvedValue({ execute: async () => ({ rows: [{
-      assignmentId: 10,
-      respondedAt: "2026-10-26 21:48:00.000000",
-      checkedInAt: "2026-10-26 21:49:00.000000",
-      timeZone: "America/Sao_Paulo",
-    }] }) });
+    mocks.db.mockResolvedValue({
+      execute: async () => ({
+        rows: [
+          {
+            assignmentId: 10,
+            respondedAt: "2026-10-26 21:48:00.000000",
+            checkedInAt: "2026-10-26 21:49:00.000000",
+            timeZone: "America/Sao_Paulo",
+          },
+        ],
+      }),
+    });
     const [row] = await caller().mine();
     expect(row.respondedAt?.toISOString()).toBe("2026-10-26T21:48:00.000Z");
     expect(row.checkedInAt?.toISOString()).toBe("2026-10-26T21:49:00.000Z");
@@ -92,7 +98,7 @@ describe("regressões da revisão de participação", () => {
     expect(mocks.points).not.toHaveBeenCalled();
   });
   it("informa falha de pontos e permite reprocessar uma presença já salva", async () => {
-    const upsert = vi.fn();
+    const upsert = vi.fn(() => ({ returning: async () => [{ id: 1 }] }));
     mocks.points
       .mockResolvedValueOnce({ granted: false, reason: "ERROR" })
       .mockResolvedValueOnce({ granted: true, points: 10, transactionId: 3 });

@@ -38,7 +38,7 @@ describe("acesso limitado de presença", () => {
     expect(attendanceValidationOpen(start, now)).toBe(true);
     expect(attendanceValidationOpen(start + 1, now)).toBe(false);
     expect(attendanceValidationOpen(NaN, now)).toBe(false);
-    const upsert = vi.fn();
+    const upsert = vi.fn(() => ({ returning: async () => [{ id: 1 }] }));
     mocks.db.mockResolvedValue({
       select: () => ({
         from: () => ({

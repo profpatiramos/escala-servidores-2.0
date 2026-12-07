@@ -44,6 +44,7 @@ type Activity = {
   checkedInAt: Date | null;
   checkinEarly: boolean | null;
   attendanceStatus: string | null;
+  attendanceJustification: string | null;
   timeZone: string;
 };
 async function activities(
@@ -57,7 +58,7 @@ async function activities(
     (extract(epoch FROM ((e.date::date+e."startTime"::time) AT TIME ZONE p.timezone))*1000)::double precision AS start,
     (extract(epoch FROM ((e.date::date+e."endTime"::time) AT TIME ZONE p.timezone))*1000)::double precision AS "end",
     c."respondedAt",COALESCE((c."respondedAt" AT TIME ZONE 'UTC')<=((e.date::date+e."startTime"::time) AT TIME ZONE p.timezone)-make_interval(hours=>COALESCE(g."earlyConfirmationHours",48)),false) AS early,
-    ci."createdAt" AS "checkedInAt",(ci.metadata->>'beforeStart')::boolean AS "checkinEarly",ar.status AS "attendanceStatus",p.timezone AS "timeZone"
+    ci."createdAt" AS "checkedInAt",(ci.metadata->>'beforeStart')::boolean AS "checkinEarly",ar.status AS "attendanceStatus",ar.justification AS "attendanceJustification",p.timezone AS "timeZone"
     FROM schedule_assignments a JOIN altar_servers s ON s.id=a."serverId" JOIN celebrations e ON e.id=a."celebrationId" JOIN schedules sc ON sc.id=a."scheduleId" JOIN parish_roles r ON r.id=a."parishRoleId" JOIN parishes p ON p.id=a."parishId"
     LEFT JOIN gamification_settings g ON g."parishId"=p.id
     LEFT JOIN LATERAL (SELECT "respondedAt" FROM confirmations WHERE "assignmentId"=a.id AND "parishId"=${parishId} ORDER BY "respondedAt" DESC,id DESC LIMIT 1) c ON true
@@ -222,7 +223,7 @@ export const participationRouter = router({
         throw badRequest(
           "Valide a presença a partir de 15 minutos antes do início da celebração."
         );
-      await db
+      const saved = await db
         .insert(attendanceRecords)
         .values({
           parishId: ctx.parishId,
@@ -238,7 +239,16 @@ export const participationRouter = router({
             registeredByUserId:
               ctx.actor.type === "USER" ? ctx.actor.user.id : null,
           },
-        });
+          setWhere: inArray(attendanceRecords.status, [
+            "PRESENT",
+            "PENDING_REVIEW",
+          ]),
+        })
+        .returning({ id: attendanceRecords.id });
+      if (!saved.length)
+        throw badRequest(
+          "Esta participação já tem uma falta registrada. Revise o registro antes de alterar a presença."
+        );
       await recordAudit(ctx.actor, {
         action: "ATTENDANCE_RECORDED",
         entityType: "assignment",
@@ -251,6 +261,74 @@ export const participationRouter = router({
         eventType: "PARTICIPATION_DONE",
         referenceType: "schedule_assignment",
         referenceId: a.id,
+      });
+      return { success: true, points };
+    }),
+  registerAbsence: attendanceProcedure
+    .input(
+      z.object({
+        assignmentId: z.number().int().positive(),
+        status: z.enum(["JUSTIFIED_ABSENCE", "UNJUSTIFIED_ABSENCE"]),
+        reason: z.string().trim().min(3).max(500),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const db = await getDbOrThrow();
+      const row = (await activities(ctx.parishId)).find(
+        r => r.assignmentId === input.assignmentId
+      );
+      if (!row) throw notFound("Alocação");
+      if (!Number.isFinite(row.end) || Date.now() < row.end)
+        throw badRequest(
+          "Registre a falta somente após o término da celebração."
+        );
+      const userId = ctx.actor.type === "USER" ? ctx.actor.user.id : null;
+      // A atualização condicional impede sobrescrever presença, inclusive
+      // quando duas pessoas conferem o mesmo servidor simultaneamente.
+      const saved = await db
+        .insert(attendanceRecords)
+        .values({
+          parishId: ctx.parishId,
+          assignmentId: row.assignmentId,
+          status: input.status,
+          justification: input.reason,
+          registeredByUserId: userId,
+        })
+        .onConflictDoUpdate({
+          target: attendanceRecords.assignmentId,
+          set: {
+            justification: input.reason,
+            status: input.status,
+            registeredByUserId: userId,
+          },
+          setWhere: and(
+            eq(attendanceRecords.parishId, ctx.parishId),
+            inArray(attendanceRecords.status, [input.status, "PENDING_REVIEW"])
+          ),
+        })
+        .returning({ id: attendanceRecords.id });
+      if (!saved.length)
+        throw badRequest(
+          "Esta participação já possui outro resultado de presença. Atualize a lista e confira o registro."
+        );
+      await recordAudit(ctx.actor, {
+        action: "ATTENDANCE_RECORDED",
+        entityType: "assignment",
+        entityId: row.assignmentId,
+        metadata: {
+          status: input.status,
+          reason: input.reason,
+          source: "coordination_validation",
+        },
+      });
+      const points = await grantPoints({
+        parishId: ctx.parishId,
+        serverId: row.serverId,
+        eventType: input.status,
+        referenceType: "schedule_assignment",
+        referenceId: row.assignmentId,
+        reason: input.reason,
+        createdByUserId: userId,
       });
       return { success: true, points };
     }),
