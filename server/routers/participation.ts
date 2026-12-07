@@ -562,7 +562,11 @@ export const participationRouter = router({
             sql`SELECT pg_advisory_xact_lock(${ctx.parishId},${request.entityId})`
           );
           const [existing] = await tx
-            .select({ id: scheduleAssignments.id })
+            .select({
+              id: scheduleAssignments.id,
+              status: scheduleAssignments.status,
+              scheduleId: scheduleAssignments.scheduleId,
+            })
             .from(scheduleAssignments)
             .where(
               and(
@@ -572,58 +576,108 @@ export const participationRouter = router({
               )
             )
             .limit(1);
-          if (existing)
-            throw badRequest(
-              "Já existe uma alocação para este servidor. Confira a presença nela."
-            );
-          const roleId = Number(
-            (request.metadata as { parishRoleId?: number })?.parishRoleId
-          );
-          const validation = await validateAssignments({
-            parishId: ctx.parishId,
-            celebrationId: request.entityId,
-            assignments: [
-              { serverId: request.actorServerId, parishRoleId: roleId },
-            ],
-          });
-          if (!validation.valid)
-            throw badRequest(validation.blocking.map(v => v.message).join(" "));
-          const [schedule] = await tx
-            .select()
-            .from(schedules)
-            .where(
-              and(
-                eq(schedules.parishId, ctx.parishId),
-                eq(schedules.celebrationId, request.entityId),
-                eq(schedules.status, "PUBLISHED")
-              )
+          if (existing) {
+            const event =
+              await tx.execute(sql`SELECT sc.id AS "scheduleId",(extract(epoch FROM ((e.date::date+e."startTime"::time) AT TIME ZONE p.timezone))*1000)::double precision AS start
+              FROM celebrations e JOIN schedules sc ON sc."celebrationId"=e.id AND sc."parishId"=${ctx.parishId} JOIN parishes p ON p.id=e."parishId"
+              WHERE e.id=${request.entityId} AND e."parishId"=${ctx.parishId} AND sc.status='PUBLISHED' AND e.status IN ('SCHEDULED','DONE') FOR UPDATE OF e,sc`);
+            const current = event.rows[0] as
+              { scheduleId: number; start: number } | undefined;
+            if (
+              !current ||
+              current.scheduleId !== existing.scheduleId ||
+              !attendanceValidationOpen(Number(current.start))
             )
-            .limit(1);
-          if (!schedule) throw badRequest("A escala não está publicada.");
-          const [created] = await tx
-            .insert(scheduleAssignments)
-            .values({
+              throw badRequest(
+                "Valide a participação em uma escala publicada, a partir de 15 minutos antes da celebração."
+              );
+            if (!["PENDING", "CONFIRMED"].includes(existing.status))
+              throw badRequest(
+                "Esta alocação não permite validar presença. Confira o registro na escala."
+              );
+            const saved = await tx
+              .insert(attendanceRecords)
+              .values({
+                parishId: ctx.parishId,
+                assignmentId: existing.id,
+                status: "PRESENT",
+                registeredByUserId:
+                  ctx.actor.type === "USER" ? ctx.actor.user.id : null,
+              })
+              .onConflictDoUpdate({
+                target: attendanceRecords.assignmentId,
+                set: {
+                  status: "PRESENT",
+                  registeredByUserId:
+                    ctx.actor.type === "USER" ? ctx.actor.user.id : null,
+                },
+                setWhere: and(
+                  eq(attendanceRecords.parishId, ctx.parishId),
+                  inArray(attendanceRecords.status, [
+                    "PRESENT",
+                    "PENDING_REVIEW",
+                  ])
+                ),
+              })
+              .returning({ id: attendanceRecords.id });
+            if (!saved.length)
+              throw badRequest(
+                "Já há uma falta registrada nesta participação. Confira o registro antes de aprovar o pedido."
+              );
+            assignmentId = existing.id;
+            serverId = request.actorServerId;
+          } else {
+            const roleId = Number(
+              (request.metadata as { parishRoleId?: number })?.parishRoleId
+            );
+            const validation = await validateAssignments({
               parishId: ctx.parishId,
-              scheduleId: schedule.id,
               celebrationId: request.entityId,
-              serverId: request.actorServerId,
-              parishRoleId: roleId,
-              status: "CONFIRMED",
-              assignmentSource: "MANUAL",
-              notes: "Participação extra validada pela coordenação.",
-              assignedByUserId:
+              assignments: [
+                { serverId: request.actorServerId, parishRoleId: roleId },
+              ],
+            });
+            if (!validation.valid)
+              throw badRequest(
+                validation.blocking.map(v => v.message).join(" ")
+              );
+            const [schedule] = await tx
+              .select()
+              .from(schedules)
+              .where(
+                and(
+                  eq(schedules.parishId, ctx.parishId),
+                  eq(schedules.celebrationId, request.entityId),
+                  eq(schedules.status, "PUBLISHED")
+                )
+              )
+              .limit(1);
+            if (!schedule) throw badRequest("A escala não está publicada.");
+            const [created] = await tx
+              .insert(scheduleAssignments)
+              .values({
+                parishId: ctx.parishId,
+                scheduleId: schedule.id,
+                celebrationId: request.entityId,
+                serverId: request.actorServerId,
+                parishRoleId: roleId,
+                status: "CONFIRMED",
+                assignmentSource: "MANUAL",
+                notes: "Participação extra validada pela coordenação.",
+                assignedByUserId:
+                  ctx.actor.type === "USER" ? ctx.actor.user.id : null,
+              })
+              .returning({ id: scheduleAssignments.id });
+            await tx.insert(attendanceRecords).values({
+              parishId: ctx.parishId,
+              assignmentId: created.id,
+              status: "PRESENT",
+              registeredByUserId:
                 ctx.actor.type === "USER" ? ctx.actor.user.id : null,
-            })
-            .returning({ id: scheduleAssignments.id });
-          await tx.insert(attendanceRecords).values({
-            parishId: ctx.parishId,
-            assignmentId: created.id,
-            status: "PRESENT",
-            registeredByUserId:
-              ctx.actor.type === "USER" ? ctx.actor.user.id : null,
-          });
-          assignmentId = created.id;
-          serverId = request.actorServerId;
+            });
+            assignmentId = created.id;
+            serverId = request.actorServerId;
+          }
         }
         await tx.insert(auditLogs).values({
           parishId: ctx.parishId,
@@ -634,7 +688,11 @@ export const participationRouter = router({
             : "EXTRA_SERVICE_REJECTED",
           entityType: "extra_service_resolved",
           entityId: request.id,
-          metadata: { reason: input.reason, approved: input.approve },
+          metadata: {
+            reason: input.reason,
+            approved: input.approve,
+            assignmentId,
+          },
         });
       });
       const points =
