@@ -18,7 +18,7 @@ describe("observações da participação", () => {
         status: "CONFIRMED",
         hasPendingSubstitution: true,
       })
-    ).toBe("Ausente · substituição solicitada");
+    ).toBe("substituição solicitada");
     for (const attendanceStatus of [
       "COMMUNICATED_ABSENCE",
       "JUSTIFIED_ABSENCE",
@@ -28,7 +28,9 @@ describe("observações da participação", () => {
         participationObservation({ status: "CONFIRMED", attendanceStatus })
       ).toBe("Ausente");
     }
-    expect(participationObservation({ status: "DECLINED" })).toBe("Ausente");
+    expect(participationObservation({ status: "DECLINED" })).toBe(
+      "Indisponibilidade informada"
+    );
     expect(
       participationObservation({
         status: "CONFIRMED",
@@ -39,19 +41,34 @@ describe("observações da participação", () => {
   });
   it("identifica original e substituto aprovado, inclusive uma segunda troca", () => {
     expect(participationObservation({ status: "REPLACED" })).toBe(
-      "Ausente · substituição aprovada"
+      "Substituído(a)"
     );
     expect(
       participationObservation({ status: "PENDING", replacesAssignmentId: 12 })
     ).toBe("Substituto(a) · Aguardando confirmação");
     expect(
       participationObservation({ status: "REPLACED", replacesAssignmentId: 12 })
-    ).toBe("Substituto(a) · Ausente · substituição aprovada");
+    ).toBe("Substituto(a) · Substituído(a)");
     expect(
       participationObservation({
         status: "CANCELLED",
         replacesAssignmentId: 12,
       })
     ).toBe("");
+  });
+  it("mantém análise pendente distinta de falta ou confirmação", () => {
+    expect(
+      participationObservation({
+        status: "DECLINED",
+        attendanceStatus: "PENDING_REVIEW",
+        hasPendingSubstitution: true,
+      })
+    ).toBe("Pendente de análise");
+    expect(
+      participationObservation({
+        status: "REPLACED",
+        hasPendingSubstitution: false,
+      })
+    ).not.toContain("Ausente");
   });
 });

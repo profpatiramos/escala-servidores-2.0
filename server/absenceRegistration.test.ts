@@ -40,12 +40,14 @@ describe("registro explícito de faltas", () => {
     });
   });
   it.each(["JUSTIFIED_ABSENCE", "UNJUSTIFIED_ABSENCE"] as const)(
-    "registra %s com motivo e regra idempotente de pontos",
+    "registra %s com motivo, sem descontar pontos",
     async status => {
       await expect(
         caller().registerAbsence({
           assignmentId: 10,
           status,
+          criterion:
+            status === "JUSTIFIED_ABSENCE" ? "HEALTH" : "NO_EXPLANATION",
           reason: "Conferido pela coordenação",
         })
       ).resolves.toMatchObject({ success: true });
@@ -54,19 +56,11 @@ describe("registro explícito de faltas", () => {
           parishId: 7,
           assignmentId: 10,
           status,
-          justification: "Conferido pela coordenação",
+          justification: expect.stringContaining("Conferido pela coordenação"),
           registeredByUserId: 11,
         })
       );
-      expect(mocks.points).toHaveBeenCalledWith(
-        expect.objectContaining({
-          parishId: 7,
-          serverId: 22,
-          eventType: status,
-          referenceType: "schedule_assignment",
-          referenceId: 10,
-        })
-      );
+      expect(mocks.points).not.toHaveBeenCalled();
       expect(mocks.audit).toHaveBeenCalledOnce();
     }
   );
@@ -76,6 +70,7 @@ describe("registro explícito de faltas", () => {
       caller().registerAbsence({
         assignmentId: 10,
         status: "JUSTIFIED_ABSENCE",
+        criterion: "HEALTH",
         reason: "Avisou",
       })
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -87,6 +82,7 @@ describe("registro explícito de faltas", () => {
       caller().registerAbsence({
         assignmentId: 10,
         status: "JUSTIFIED_ABSENCE",
+        criterion: "HEALTH",
         reason: "Avisou",
       })
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -98,6 +94,7 @@ describe("registro explícito de faltas", () => {
       caller().registerAbsence({
         assignmentId: 10,
         status: "UNJUSTIFIED_ABSENCE",
+        criterion: "NO_EXPLANATION",
         reason: "Não compareceu",
       })
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -108,6 +105,7 @@ describe("registro explícito de faltas", () => {
       caller("RESPONSIBLE", true).registerAbsence({
         assignmentId: 10,
         status: "JUSTIFIED_ABSENCE",
+        criterion: "HEALTH",
         reason: "Avisou",
       })
     ).resolves.toMatchObject({ success: true });
@@ -115,6 +113,7 @@ describe("registro explícito de faltas", () => {
       caller("RESPONSIBLE").registerAbsence({
         assignmentId: 10,
         status: "JUSTIFIED_ABSENCE",
+        criterion: "HEALTH",
         reason: "Avisou",
       })
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -124,7 +123,33 @@ describe("registro explícito de faltas", () => {
       caller().registerAbsence({
         assignmentId: 10,
         status: "JUSTIFIED_ABSENCE",
+        criterion: "HEALTH",
         reason: " ",
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(values).not.toHaveBeenCalled();
+  });
+  it("mantém pendente sem pontuar enquanto aguarda justificativa", async () => {
+    await expect(
+      caller().registerAbsence({
+        assignmentId: 10,
+        status: "PENDING_REVIEW",
+        criterion: "AWAITING_EXPLANATION",
+        reason: "Aguardando contato com responsável",
+      })
+    ).resolves.toMatchObject({ success: true });
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "PENDING_REVIEW" })
+    );
+    expect(mocks.points).not.toHaveBeenCalled();
+  });
+  it("recusa motivo de saúde como falta não justificada", async () => {
+    await expect(
+      caller().registerAbsence({
+        assignmentId: 10,
+        status: "UNJUSTIFIED_ABSENCE",
+        criterion: "HEALTH",
+        reason: "Informou mal-estar",
       })
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(values).not.toHaveBeenCalled();

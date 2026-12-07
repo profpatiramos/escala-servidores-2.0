@@ -2,6 +2,10 @@ import { useEffect, useState } from "react";
 import { useSession } from "@/contexts/SessionContext";
 import { attendanceValidationOpen } from "@shared/attendanceAccess";
 import {
+  ABSENCE_CRITERIA,
+  type AbsenceReviewStatus,
+} from "@shared/absencePolicy";
+import {
   ATTENDANCE_STATUS_LABELS,
   type AttendanceStatus,
 } from "@shared/domain";
@@ -34,9 +38,10 @@ export default function Participation() {
   const [absence, setAbsence] = useState<{
     assignmentId: number;
     name: string;
-    status: "JUSTIFIED_ABSENCE" | "UNJUSTIFIED_ABSENCE";
+    status: AbsenceReviewStatus;
   } | null>(null);
   const [absenceReason, setAbsenceReason] = useState("");
+  const [absenceCriterion, setAbsenceCriterion] = useState("");
   const celebrations = trpc.participation.attendanceCelebrations.useQuery();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -110,20 +115,14 @@ export default function Participation() {
     onError: e => toast.error(errorMessage(e)),
   });
   const registerAbsence = trpc.participation.registerAbsence.useMutation({
-    onSuccess: result => {
+    onSuccess: () => {
       void utils.participation.invalidate();
       void utils.gamification.invalidate();
       void utils.reports.invalidate();
       setAbsence(null);
       setAbsenceReason("");
-      if (!result.points.granted && result.points.reason === "ERROR")
-        toast.error(
-          "Falta salva, mas a pontuação falhou. Use Reprocessar pontuação para tentar novamente."
-        );
-      else
-        toast.success(
-          "Falta registrada. Pontuação conforme as regras da paróquia."
-        );
+      setAbsenceCriterion("");
+      toast.success("Análise registrada, sem desconto de pontos.");
     },
     onError: error => toast.error(errorMessage(error)),
   });
@@ -159,6 +158,45 @@ export default function Participation() {
             A validação libera 15 minutos antes do início. Check-in não é
             obrigatório para a conferência da coordenação.
           </p>
+          <details className="rounded-lg border p-3 text-sm">
+            <summary className="cursor-pointer font-medium">
+              Critérios para analisar faltas
+            </summary>
+            <div className="mt-3 space-y-3">
+              <p>
+                Primeiro, o servidor deve avisar que não poderá ir e pedir
+                substituto. Conseguindo a troca aprovada pela coordenação,
+                ficará como Substituído(a), sem falta nem penalização. Se a
+                substituição não acontecer e ele não comparecer, analise a
+                justificativa depois da celebração. Emergências podem impedir o
+                aviso antecipado. Sem confirmação no aplicativo não significa
+                falta: confira a presença real.
+              </p>
+              <p>
+                <strong>Justificada:</strong> saúde, cuidado de familiar,
+                emergência, transporte, dependência do responsável, compromisso
+                obrigatório ou viagem/férias informadas.
+              </p>
+              <p>
+                <strong>Não justificada:</strong> esquecimento com divulgação da
+                escala conferida, ausência sem explicação após contato,
+                desistência sem impedimento ou reincidência sem explicação após
+                conversa.
+              </p>
+              <p>
+                <strong>Pendente de análise:</strong> motivo ainda não
+                esclarecido. Oriente a informar a justificativa até 48 horas
+                após a celebração, com flexibilidade em emergências. Esse prazo
+                não gera falta automática.
+              </p>
+              <p>
+                Para menores, ouça o responsável e considere as condições da
+                família. Não exija atestado nem detalhes íntimos: registre
+                apenas uma observação breve. Nesta análise não há desconto de
+                pontos.
+              </p>
+            </div>
+          </details>
           <Button
             variant="outline"
             disabled={!selected}
@@ -232,7 +270,11 @@ export default function Participation() {
                 <div className="space-y-2">
                   <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                     {(
-                      ["JUSTIFIED_ABSENCE", "UNJUSTIFIED_ABSENCE"] as const
+                      [
+                        "PENDING_REVIEW",
+                        "JUSTIFIED_ABSENCE",
+                        "UNJUSTIFIED_ABSENCE",
+                      ] as const
                     ).map(status => (
                       <Button
                         key={status}
@@ -246,11 +288,14 @@ export default function Participation() {
                             status,
                           });
                           setAbsenceReason("");
+                          setAbsenceCriterion("");
                         }}
                       >
-                        {status === "JUSTIFIED_ABSENCE"
-                          ? "Registrar falta justificada"
-                          : "Registrar falta não justificada"}
+                        {status === "PENDING_REVIEW"
+                          ? "Aguardar justificativa"
+                          : status === "JUSTIFIED_ABSENCE"
+                            ? "Registrar falta justificada"
+                            : "Registrar falta não justificada"}
                       </Button>
                     ))}
                   </div>
@@ -275,9 +320,10 @@ export default function Participation() {
                         "JUSTIFIED_ABSENCE" | "UNJUSTIFIED_ABSENCE",
                     });
                     setAbsenceReason("");
+                    setAbsenceCriterion("");
                   }}
                 >
-                  Reprocessar pontuação da falta
+                  Atualizar observação da falta
                 </Button>
               )}
             </div>
@@ -376,23 +422,42 @@ export default function Participation() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {absence?.status === "JUSTIFIED_ABSENCE"
-                ? "Registrar falta justificada"
-                : "Registrar falta não justificada"}
+              {absence?.status === "PENDING_REVIEW"
+                ? "Aguardar justificativa"
+                : absence?.status === "JUSTIFIED_ABSENCE"
+                  ? "Registrar falta justificada"
+                  : "Registrar falta não justificada"}
             </DialogTitle>
             <DialogDescription>
               {absence?.name}. Confirme a ausência após conferir a participação.
-              A pontuação segue as regras da paróquia; penalidades só são
-              aplicadas se estiverem habilitadas.
+              Registre apenas o necessário, sem detalhes íntimos. Não haverá
+              desconto de pontos.
             </DialogDescription>
           </DialogHeader>
+          <Label htmlFor="absence-criterion">
+            Motivo padronizado (obrigatório)
+          </Label>
+          <select
+            id="absence-criterion"
+            className="w-full rounded border bg-background p-2"
+            value={absenceCriterion}
+            onChange={e => setAbsenceCriterion(e.target.value)}
+          >
+            <option value="">Selecione o motivo</option>
+            {absence &&
+              ABSENCE_CRITERIA[absence.status].map(c => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+          </select>
           <Label htmlFor="absence-reason">
             Motivo ou observação (obrigatório)
           </Label>
           <Input
             id="absence-reason"
             value={absenceReason}
-            maxLength={500}
+            maxLength={350}
             onChange={e => setAbsenceReason(e.target.value)}
             aria-describedby="absence-help"
           />
@@ -409,7 +474,9 @@ export default function Participation() {
             </Button>
             <Button
               disabled={
-                registerAbsence.isPending || absenceReason.trim().length < 3
+                registerAbsence.isPending ||
+                !absenceCriterion ||
+                absenceReason.trim().length < 3
               }
               onClick={() => {
                 if (absence)
@@ -417,12 +484,15 @@ export default function Participation() {
                     assignmentId: absence.assignmentId,
                     status: absence.status,
                     reason: absenceReason,
+                    criterion: absenceCriterion,
                   });
               }}
             >
               {registerAbsence.isPending
                 ? "Salvando…"
-                : "Confirmar registro de falta"}
+                : absence?.status === "PENDING_REVIEW"
+                  ? "Salvar como pendente de análise"
+                  : "Confirmar registro de falta"}
             </Button>
           </DialogFooter>
         </DialogContent>

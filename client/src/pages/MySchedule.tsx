@@ -268,6 +268,13 @@ export default function MySchedule() {
                       Preciso de substituto
                     </Button>
                   </div>
+                  <p className="text-xs text-muted-foreground">
+                    Não poderá ir? Peça substituto primeiro. Com a troca
+                    aprovada pela coordenação, você ficará como substituído(a),
+                    sem falta. Se a troca não acontecer e você não comparecer, a
+                    coordenação analisará a justificativa. Em emergências, avise
+                    assim que puder.
+                  </p>
                 </CardContent>
               </Card>
             ))}
@@ -294,6 +301,8 @@ export default function MySchedule() {
             <DialogTitle>Pedir substituição</DialogTitle>
             <DialogDescription>
               Conte para a coordenação por que você não poderá servir nesse dia.
+              Este é um pedido de substituição, não um registro de falta. Com
+              substituto e troca aprovada, você não receberá falta.
             </DialogDescription>
           </DialogHeader>
           <Textarea

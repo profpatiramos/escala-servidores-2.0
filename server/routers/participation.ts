@@ -26,6 +26,10 @@ import { grantPoints } from "../services/gamification";
 import { recordAudit } from "../services/audit";
 import { attendanceValidationOpen } from "../../shared/attendanceAccess";
 import { registerExtraAttendance } from "../services/extraAttendance";
+import {
+  absenceReviewSchema,
+  absenceCriterionLabel,
+} from "../../shared/absencePolicy";
 
 type Activity = {
   assignmentId: number;
@@ -265,13 +269,7 @@ export const participationRouter = router({
       return { success: true, points };
     }),
   registerAbsence: attendanceProcedure
-    .input(
-      z.object({
-        assignmentId: z.number().int().positive(),
-        status: z.enum(["JUSTIFIED_ABSENCE", "UNJUSTIFIED_ABSENCE"]),
-        reason: z.string().trim().min(3).max(500),
-      })
-    )
+    .input(absenceReviewSchema)
     .mutation(async ({ ctx, input }) => {
       const db = await getDbOrThrow();
       const row = (await activities(ctx.parishId)).find(
@@ -283,6 +281,7 @@ export const participationRouter = router({
           "Registre a falta somente após o término da celebração."
         );
       const userId = ctx.actor.type === "USER" ? ctx.actor.user.id : null;
+      const justification = `${absenceCriterionLabel(input.status, input.criterion)}: ${input.reason}`;
       // A atualização condicional impede sobrescrever presença, inclusive
       // quando duas pessoas conferem o mesmo servidor simultaneamente.
       const saved = await db
@@ -291,13 +290,13 @@ export const participationRouter = router({
           parishId: ctx.parishId,
           assignmentId: row.assignmentId,
           status: input.status,
-          justification: input.reason,
+          justification,
           registeredByUserId: userId,
         })
         .onConflictDoUpdate({
           target: attendanceRecords.assignmentId,
           set: {
-            justification: input.reason,
+            justification,
             status: input.status,
             registeredByUserId: userId,
           },
@@ -318,18 +317,16 @@ export const participationRouter = router({
         metadata: {
           status: input.status,
           reason: input.reason,
+          criterion: input.criterion,
           source: "coordination_validation",
         },
       });
-      const points = await grantPoints({
-        parishId: ctx.parishId,
-        serverId: row.serverId,
-        eventType: input.status,
-        referenceType: "schedule_assignment",
-        referenceId: row.assignmentId,
-        reason: input.reason,
-        createdByUserId: userId,
-      });
+      // Política aprovada: registros orientam o acompanhamento pastoral,
+      // sem dedução de pontos. Pendente de análise também não pontua.
+      const points = {
+        granted: false as const,
+        reason: "PENALTIES_DISABLED" as const,
+      };
       return { success: true, points };
     }),
   board: parishProcedure.query(async ({ ctx }) => {

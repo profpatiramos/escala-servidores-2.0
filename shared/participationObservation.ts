@@ -8,22 +8,25 @@ export function participationObservation(state: {
   if (state.status === "CANCELLED") return "";
   const notes: string[] = [];
   if (state.replacesAssignmentId) notes.push("Substituto(a)");
+  if (state.status === "REPLACED") {
+    notes.push("Substituído(a)");
+    return notes.join(" · ");
+  }
+  if (state.attendanceStatus === "PENDING_REVIEW") {
+    notes.push("Pendente de análise");
+    return notes.join(" · ");
+  }
   const absent = [
     "COMMUNICATED_ABSENCE",
     "JUSTIFIED_ABSENCE",
     "UNJUSTIFIED_ABSENCE",
   ].includes(state.attendanceStatus ?? "");
-  if (
-    absent ||
-    (state.attendanceStatus !== "PRESENT" &&
-      ["DECLINED", "REPLACED"].includes(state.status))
-  )
-    notes.push("Ausente");
+  if (absent) notes.push("Ausente");
+  else if (state.attendanceStatus !== "PRESENT" && state.status === "DECLINED")
+    notes.push("Indisponibilidade informada");
   if (state.hasPendingSubstitution && state.attendanceStatus !== "PRESENT") {
-    if (!notes.includes("Ausente")) notes.push("Ausente");
     notes.push("substituição solicitada");
   }
-  if (state.status === "REPLACED") notes.push("substituição aprovada");
   if (
     state.status === "PENDING" &&
     !absent &&

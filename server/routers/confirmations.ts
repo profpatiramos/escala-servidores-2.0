@@ -760,6 +760,11 @@ export const confirmationsRouter = router({
             and(
               eq(scheduleAssignments.celebrationId, input.celebrationId),
               eq(scheduleAssignments.parishId, ctx.parishId),
+              inArray(scheduleAssignments.status, [
+                "PENDING",
+                "CONFIRMED",
+                "DECLINED",
+              ]),
               inArray(
                 scheduleAssignments.id,
                 input.records.map(r => r.assignmentId)
