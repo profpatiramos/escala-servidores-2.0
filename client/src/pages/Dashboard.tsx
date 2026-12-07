@@ -75,7 +75,12 @@ export default function Dashboard() {
 
   if (!session) return null;
 
-  const upcoming = celebrations.data ?? [];
+  const upcoming = (celebrations.data ?? []).filter(
+    celebration =>
+      celebration.status !== "CANCELLED" &&
+      celebration.scheduleStatus !== "CANCELLED" &&
+      celebration.scheduleStatus !== "ARCHIVED"
+  );
   const awaitingPublication = upcoming.filter(
     c => c.scheduleStatus !== "PUBLISHED"
   ).length;
