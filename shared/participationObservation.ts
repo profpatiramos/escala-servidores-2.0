@@ -16,6 +16,10 @@ export function participationObservation(state: {
     notes.push("Pendente de análise");
     return notes.join(" · ");
   }
+  if (state.attendanceStatus === "PRESENT") {
+    notes.push("✅ Presença validada");
+    return notes.join(" · ");
+  }
   const absent = [
     "COMMUNICATED_ABSENCE",
     "JUSTIFIED_ABSENCE",
@@ -25,7 +29,7 @@ export function participationObservation(state: {
   else if (state.attendanceStatus !== "PRESENT" && state.status === "DECLINED")
     notes.push("Indisponibilidade informada");
   if (state.hasPendingSubstitution && state.attendanceStatus !== "PRESENT") {
-    notes.push("substituição solicitada");
+    notes.push("🔄 Substituição solicitada");
   }
   if (
     state.status === "PENDING" &&
@@ -33,6 +37,8 @@ export function participationObservation(state: {
     state.attendanceStatus !== "PRESENT" &&
     !state.hasPendingSubstitution
   )
-    notes.push("Aguardando confirmação");
+    notes.push("⏳ Aguardando confirmação");
+  if (state.status === "CONFIRMED" && !absent && !state.hasPendingSubstitution)
+    notes.push("✅ Confirmado");
   return notes.join(" · ");
 }
